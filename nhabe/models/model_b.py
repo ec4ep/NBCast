@@ -194,6 +194,7 @@ def load_trained(train_config: Path, ckpt: Path | str = "selected", device: str 
         ckpt = run_dir / f"ckpt_{json.loads((run_dir / 'selected.json').read_text())['chosen']}.pt"
     model = ModelB(cfg, **cfg.model_args)
     model.load_state_dict(torch.load(REPO / ckpt, map_location="cpu")["model"])
+    model.checkpoint = REPO / ckpt  # its sha256 goes into the eval's model_id
     return model.to(device).eval()
 
 
@@ -207,5 +208,5 @@ def eval_forecaster(cfg: dict) -> TorchForecaster:
     if model.velocity:
         vreader = VelocityReader(Path(cfg.get("root", DATA_ROOT)).expanduser())
     f = model.forecaster(velocity_reader=vreader)
-    f.name = cfg.get("name", model.name)
+    f.name, f.checkpoint = cfg.get("name", model.name), model.checkpoint
     return f

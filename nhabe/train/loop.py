@@ -22,8 +22,9 @@ from torch.utils.data import DataLoader, WeightedRandomSampler
 
 from nhabe.data.reader import EventReader
 from nhabe.data.sampler import SamplerConfig, WeightedCrops
-from nhabe.eval.contingency import calendar_days, primary_endpoint
+from nhabe.eval.contingency import calendar_days, primary_endpoint, scores
 from nhabe.eval.harness import score_cases
+from nhabe.eval.protocol import PRIMARY_LEADS, THRESHOLDS
 from nhabe.paths import assert_writable
 
 from .api import TrainableModel, TrainConfig
@@ -31,18 +32,23 @@ from .api import TrainableModel, TrainConfig
 WARMUP_STEPS = 500
 
 
-def lr_factor(step: int, total: int) -> float:
+def lr_factor(step: int, total: int, time_frac: float = 0.0) -> float:
+    """Linear warmup, then cosine to 0 over whichever runs out first: steps or the time budget (`time_frac` =
+    share of it used). A run cut by the time cap is then annealed too, whatever its s/iter (fair between models)."""
     if step < WARMUP_STEPS:
         return (step + 1) / WARMUP_STEPS
-    return 0.5 * (1 + math.cos(math.pi * min(1.0, (step - WARMUP_STEPS) / max(1, total - WARMUP_STEPS))))
+    progress = max((step - WARMUP_STEPS) / max(1, total - WARMUP_STEPS), time_frac)
+    return 0.5 * (1 + math.cos(math.pi * min(1.0, progress)))
 
 
 def _to_device(batch: dict, device: torch.device) -> dict[str, torch.Tensor]:
     return {k: v.to(device, non_blocking=True) for k, v in batch.items() if isinstance(v, torch.Tensor)}
 
 
-def validate(model: TrainableModel, reader: EventReader, case_ids: Sequence[str], split: str) -> float:
-    """P on `case_ids` (val only — the data layer refuses test for selection, C7)."""
+def validate(model: TrainableModel, reader: EventReader, case_ids: Sequence[str], split: str) -> tuple[float, float]:
+    """(P, CSI1) on `case_ids` (val only — the data layer refuses test for selection, C7). CSI1 = mean CSI(>=1 mm/h)
+    over the same leads breaks ties on P: a model that never reaches 10 mm/h at long leads (B0, MSE in T space)
+    has P = 0 at every checkpoint, and the first one would otherwise be kept."""
     if split.startswith("test"):
         raise ValueError("the training loop never scores the test split (C7, D-31)")
     model.eval()
@@ -50,7 +56,15 @@ def validate(model: TrainableModel, reader: EventReader, case_ids: Sequence[str]
         daily = score_cases(model.forecaster(), reader, case_ids, calendar_days(split), log_every=0)
     finally:
         model.train()
-    return primary_endpoint(daily.total())
+    total = daily.total()
+    with np.errstate(invalid="ignore", divide="ignore"):
+        csi1 = float(np.nanmean(scores(total)["csi"][[lead - 1 for lead in PRIMARY_LEADS], THRESHOLDS.index(1.0)]))
+    return primary_endpoint(total), csi1
+
+
+def choose(results: dict[str, tuple[float, float]]) -> str:
+    """Final checkpoint from {"best", "last"} -> (P, CSI1) on all val: higher P, then higher CSI1, then the later."""
+    return "last" if results["last"] >= results.get("best", results["last"]) else "best"
 
 
 class JsonlLog:
@@ -78,14 +92,17 @@ def train(cfg: TrainConfig, model: TrainableModel, reader: EventReader, train_id
     opts = {name: torch.optim.AdamW(groups, lr=cfg.lr, weight_decay=cfg.weight_decay)
             for name, groups in model.param_groups(cfg).items()}
     base_lrs = {name: [g["lr"] for g in o.param_groups] for name, o in opts.items()}
-    step, best = 0, -math.inf
+    step, best, elapsed_before = 0, (-math.inf, -math.inf), 0.0
     ckpt_last = out / "ckpt_last.pt"
     if ckpt_last.exists():  # resume
         state = torch.load(ckpt_last, map_location=dev)
         model.load_state_dict(state["model"])
         for name, o in opts.items():
             o.load_state_dict(state["opt"][name])
-        step, best = state["step"], state["best"]
+        step, best, elapsed_before = state["step"], state["best"], state.get("elapsed_s", 0.0)
+        if not isinstance(best, (tuple, list)):  # checkpoints before the CSI1 tie-break stored P alone
+            best = (best, -math.inf)
+        best = tuple(best)
     elif cfg.init:  # a new run that starts from another run's weights (axis D: pretrain -> fine-tune)
         state = torch.load(cfg.init, map_location=dev)["model"]
         # a model whose shape differs from the source (C = main model + 13 zero-initialised velocity inputs)
@@ -101,15 +118,22 @@ def train(cfg: TrainConfig, model: TrainableModel, reader: EventReader, train_id
                                     replacement=True, generator=torch.Generator().manual_seed(cfg.seed + step))
     loader = DataLoader(ds, batch_size=cfg.batch_size, sampler=sampler, num_workers=cfg.num_workers,
                         pin_memory=dev.type == "cuda", drop_last=True, persistent_workers=cfg.num_workers > 0)
-    (out / "meta.json").write_text(json.dumps(
-        (meta or {}) | {"config": dataclasses.asdict(cfg), "resumed_at_step": step}, indent=1, sort_keys=True) + "\n")
-
-    def save(path: Path) -> None:
-        torch.save({"model": model.state_dict(), "opt": {n: o.state_dict() for n, o in opts.items()},
-                    "step": step, "best": best}, path)
+    # one entry per (re)start: a resume must not erase the provenance (code stamp, config) of earlier segments
+    meta_path = out / "meta.json"
+    segments = json.loads(meta_path.read_text()).get("segments", []) if meta_path.exists() else []
+    segments.append((meta or {}) | {"config": dataclasses.asdict(cfg), "resumed_at_step": step})
+    meta_path.write_text(json.dumps(segments[-1] | {"segments": segments}, indent=1, sort_keys=True) + "\n")
 
     budget_s = (cfg.max_hours - cfg.final_reserve_h) * 3600
     t_start, t_log, n_log = clock(), clock(), 0
+
+    def elapsed() -> float:  # training time over every segment of the run: the D-27 cap is per run, not per process
+        return elapsed_before + clock() - t_start
+
+    def save(path: Path) -> None:
+        torch.save({"model": model.state_dict(), "opt": {n: o.state_dict() for n, o in opts.items()},
+                    "step": step, "best": best, "elapsed_s": elapsed()}, path)
+
     autocast = torch.autocast(dev.type, dtype=torch.bfloat16, enabled=cfg.bf16)
     if dev.type == "cuda":
         torch.cuda.reset_peak_memory_stats(dev)
@@ -117,12 +141,13 @@ def train(cfg: TrainConfig, model: TrainableModel, reader: EventReader, train_id
     for batch in loader:
         if step >= cfg.max_steps:
             break
-        if clock() - t_start > budget_s:
+        spent = elapsed()
+        if spent > budget_s:
             stop = "max_hours"
             break
         for name, o in opts.items():
             for g, lr0 in zip(o.param_groups, base_lrs[name], strict=True):
-                g["lr"] = lr0 * lr_factor(step, cfg.max_steps)
+                g["lr"] = lr0 * lr_factor(step, cfg.max_steps, spent / budget_s if budget_s > 0 else 1.0)
         with autocast:
             logs = model.training_step(_to_device(batch, dev), opts, step)
         if not math.isfinite(logs["loss"]):
@@ -136,14 +161,15 @@ def train(cfg: TrainConfig, model: TrainableModel, reader: EventReader, train_id
             vram = torch.cuda.max_memory_allocated(dev) / 2**30 if dev.type == "cuda" else 0.0
             log.write({"step": step, "lr": opts[next(iter(opts))].param_groups[0]["lr"],
                        "s_per_iter": (now - t_log) / n_log, "vram_peak_gb": round(vram, 3),
-                       "hours": (now - t_start) / 3600, **logs})
+                       "hours": (elapsed_before + now - t_start) / 3600, **logs})
             t_log, n_log = now, 0
         if step % cfg.val_every == 0:
-            p = validate(model, reader, val_indep, "val_indep")
-            log.write({"step": step, "val_indep_P": p})
+            score = validate(model, reader, val_indep, "val_indep")
+            log.write({"step": step, "val_indep_P": score[0], "val_indep_csi1": score[1]})
+            improved = score >= best  # (P, CSI1); a full tie keeps the later checkpoint
+            best = max(best, score)  # before saving ckpt_last, so a resume knows the best reached here
             save(ckpt_last)
-            if p > best:
-                best = p
+            if improved:
                 save(out / "ckpt_best.pt")
     save(ckpt_last)
     if not (out / "ckpt_best.pt").exists():
@@ -155,9 +181,10 @@ def train(cfg: TrainConfig, model: TrainableModel, reader: EventReader, train_id
     for tag in ("best", "last") if best_step != step else ("last",):  # same checkpoint: score it once
         model.load_state_dict(torch.load(out / f"ckpt_{tag}.pt", map_location=dev)["model"])
         results[tag] = validate(model, reader, val_all, "val")
-    chosen = max(results, key=lambda k: results[k])
-    selected = {"chosen": chosen, "val_P": results, "steps": step, "stopped_by": stop,
-                "hours": (clock() - t_start) / 3600}
+    chosen = choose(results)
+    selected = {"chosen": chosen, "val_P": {k: v[0] for k, v in results.items()},
+                "val_csi1": {k: v[1] for k, v in results.items()}, "steps": step, "stopped_by": stop,
+                "hours": elapsed() / 3600}
     (out / "selected.json").write_text(json.dumps(selected, indent=1, sort_keys=True) + "\n")
     model.load_state_dict(torch.load(out / f"ckpt_{chosen}.pt", map_location=dev)["model"])
     return selected

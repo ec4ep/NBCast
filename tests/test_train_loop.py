@@ -15,7 +15,7 @@ from nhabe.data.reader import EventReader
 from nhabe.data.sampler import SamplerConfig
 from nhabe.models.model_b import TorchForecaster
 from nhabe.train.api import TrainConfig
-from nhabe.train.loop import train, validate
+from nhabe.train.loop import choose, train, validate
 
 CASES = ("202108011200", "202108021200")
 SCFG = SamplerConfig(crop=32, stride=16)  # 64² synthetic grid -> 3 x 3 crop origins
@@ -168,3 +168,84 @@ def test_velocity_runs_get_velocity_crops(root_factory, tmp_path):
                      tmp_path / "runs" / cfg.run, device="cpu", writable_roots=[tmp_path], sampler_cfg=SCFG,
                      vel_reader=FakeVelocityReader())
     assert selected["steps"] == 4
+
+
+def test_last_checkpoint_carries_the_updated_best(root_factory, tmp_path):
+    """A resume must not forget a best score reached at the last validation (it would let a worse checkpoint
+    overwrite ckpt_best)."""
+    cfg, reader, weights = setup(root_factory, tmp_path, max_steps=40)
+    with pytest.raises(FloatingPointError):  # crash right after the validation at step 20
+        run(cfg, reader, weights, tmp_path, model=Tiny(cfg, poison_at=21))
+    vals = [r["val_indep_P"] for r in records(tmp_path) if "val_indep_P" in r]
+    last = torch.load(tmp_path / "runs" / "tiny" / "ckpt_last.pt", weights_only=False)
+    assert last["step"] == 20 and last["best"][0] == max(vals)
+
+
+def test_time_cap_counts_every_resumed_segment(root_factory, tmp_path):
+    cfg, reader, weights = setup(root_factory, tmp_path, max_steps=10, max_hours=1.0, final_reserve_h=0.0)
+    ticks = itertools.count(step=60.0)  # one minute per clock read
+    run(cfg, reader, weights, tmp_path, clock=lambda: next(ticks))
+    spent = torch.load(tmp_path / "runs" / "tiny" / "ckpt_last.pt", weights_only=False)["elapsed_s"]
+    assert spent > 0
+    cfg.max_steps = 10_000
+    ticks2 = itertools.count(step=60.0)
+    selected = run(cfg, reader, weights, tmp_path, clock=lambda: next(ticks2))
+    assert selected["stopped_by"] == "max_hours"
+    segment2 = next(ticks2)  # clock time used by the resumed process (+ one read)
+    total = torch.load(tmp_path / "runs" / "tiny" / "ckpt_last.pt", weights_only=False)["elapsed_s"]
+    assert total == pytest.approx(spent + segment2, abs=180)  # both segments count, not just the last
+    assert 3600 <= total < 3600 + 600 and selected["hours"] == pytest.approx(total / 3600, abs=0.05)
+
+
+def test_lr_schedule_follows_time_when_the_cap_binds_first():
+    from nhabe.train.loop import WARMUP_STEPS, lr_factor
+
+    assert lr_factor(WARMUP_STEPS + 10, 100_000, time_frac=1.0) == pytest.approx(0.0, abs=1e-12)
+    assert lr_factor(WARMUP_STEPS + 10, 100_000, time_frac=0.5) == pytest.approx(0.5, abs=1e-3)
+    assert lr_factor(50_000, 100_000, time_frac=0.0) == lr_factor(50_000, 100_000)
+
+
+def test_resume_keeps_the_provenance_of_earlier_segments(root_factory, tmp_path):
+    cfg, reader, weights = setup(root_factory, tmp_path, max_steps=10)
+    run(cfg, reader, weights, tmp_path)
+    cfg.max_steps = 20
+    run(cfg, reader, weights, tmp_path)
+    meta = json.loads((tmp_path / "runs" / "tiny" / "meta.json").read_text())
+    assert [s["resumed_at_step"] for s in meta["segments"]] == [0, 10]
+
+
+class Blur(Tiny):
+    """Never reaches 10 mm/h, so P = 0 at every validation (B0's MSE in T space at long leads); its CSI(>=1) still
+    improves with training, which is what must break the tie."""
+
+    def predict_mm(self, x):
+        return self.conv(x).clamp(max=5.0)
+
+
+def test_ties_on_p_are_broken_by_csi1_then_by_the_later_checkpoint(root_factory, tmp_path):
+    cfg, reader, weights = setup(root_factory, tmp_path, max_steps=60)
+    selected = run(cfg, reader, weights, tmp_path, model=Blur(cfg))
+    vals = [r for r in records(tmp_path) if "val_indep_P" in r]
+    assert all(r["val_indep_P"] == 0 for r in vals) and all("val_indep_csi1" in r for r in vals)
+    best = torch.load(tmp_path / "runs" / "tiny" / "ckpt_best.pt", weights_only=False)
+    top = max(vals, key=lambda r: (r["val_indep_P"], r["val_indep_csi1"], r["step"]))
+    assert best["step"] == top["step"]
+    assert set(selected["val_csi1"]) == set(selected["val_P"])
+
+
+def test_final_choice_order():
+    assert choose({"best": (0.0, 0.5), "last": (0.0, 0.5)}) == "last"  # full tie: the later checkpoint
+    assert choose({"best": (0.0, 0.6), "last": (0.0, 0.5)}) == "best"  # P tied: CSI1 decides
+    assert choose({"best": (0.2, 0.1), "last": (0.1, 0.9)}) == "best"  # P first
+    assert choose({"last": (0.1, 0.2)}) == "last"
+
+
+def test_resume_with_zero_steps_only_redoes_the_final_choice(root_factory, tmp_path):
+    """configs/train/b0_reselect.toml: max_steps = 0 resumes a finished (or time-capped) run without training."""
+    cfg, reader, weights = setup(root_factory, tmp_path, max_steps=40)
+    run(cfg, reader, weights, tmp_path)
+    n_train = sum("loss" in r for r in records(tmp_path))
+    cfg.max_steps = 0
+    selected = run(cfg, reader, weights, tmp_path)
+    assert selected["steps"] == 40 and sum("loss" in r for r in records(tmp_path)) == n_train
+    assert "val_csi1" in json.loads((tmp_path / "runs" / "tiny" / "selected.json").read_text())

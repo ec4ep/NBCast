@@ -1,0 +1,23 @@
+# Redo B0's best-vs-last choice on all val with the (P, CSI(>=1), later) rule (loop.choose, 26/10): B0 ran with
+# the old rule (P only, the first checkpoint kept on ties), and its P is 0 at every checkpoint (MSE in T space
+# never reaches 10 mm/h at long leads). Resumes runs/b0 without training; selected.json is rewritten (its
+# "hours" then covers this step only; B0's training hours are in runs/b0/log.jsonl).
+run = "b0"
+model = "model_b"
+lr = 1e-3  # SPEC §7.3 (OpenSTL)
+weight_decay = 0.05
+batch_size = 2
+crop = 256
+max_steps = 0  # never trains: the resume stops at once and only redoes the final choice
+max_hours = 12.0
+final_reserve_h = 2.5
+val_every = 7500
+log_every = 50
+seed = 0
+
+[model_args]
+loss = "mse_T"
+hid_s = 64
+hid_t = 256
+n_s = 4
+n_t = 8
