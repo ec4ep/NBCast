@@ -174,25 +174,32 @@ class AForecaster:
 
 
 def eval_forecaster(cfg: dict) -> AForecaster:
-    """Forecaster for `nhabe eval` (register as MODELS["model_a"]). Eval TOML keys: train_config (the TOML of the A
-    or C run), ckpt (its chosen checkpoint), k, n_members, device; velocity runs also need the data root."""
+    """Forecaster for `nhabe eval` (MODELS["model_a"]). Eval TOML keys: train_config (the TOML of the A or C run),
+    ckpt ("selected" by default: the checkpoint chosen on all val cases, runs/<run>/selected.json), k, n_members,
+    name, device; velocity runs also read the CD2 frames under root. Relative paths are taken from the repo. The
+    forecaster carries `checkpoint`, whose sha256 goes into the eval's model_id (provenance, C13)."""
     import dataclasses
 
     import tomlkit
 
     from nhabe.data.velocity import VelocityReader
+    from nhabe.paths import REPO
 
-    raw = tomlkit.parse(Path(cfg["train_config"]).read_text()).unwrap()
+    raw = tomlkit.parse((REPO / cfg["train_config"]).read_text()).unwrap()
     fields = {f.name for f in dataclasses.fields(TrainConfig)}
     tcfg = TrainConfig(**{k_: v for k_, v in raw.items() if k_ in fields})
-    args = dict(tcfg.model_args) | {"init": None}
-    model = ModelA(tcfg, **args)
-    model.load_state_dict(torch.load(cfg["ckpt"], map_location="cpu")["model"])
+    ckpt = cfg.get("ckpt", "selected")
+    if ckpt == "selected":
+        run_dir = REPO / "runs" / tcfg.run
+        ckpt = run_dir / f"ckpt_{json.loads((run_dir / 'selected.json').read_text())['chosen']}.pt"
+    ckpt = REPO / ckpt
+    model = ModelA(tcfg, **(dict(tcfg.model_args) | {"init": None}))
+    model.load_state_dict(torch.load(ckpt, map_location="cpu")["model"])
     model.to(cfg.get("device", "cuda:0")).eval()
     vreader = None
     if model.velocity:
         vreader = VelocityReader(Path(cfg.get("root", DEFAULT_ROOT)).expanduser())
     f = model.forecaster(k=int(cfg.get("k", model.k)), n_members=int(cfg.get("n_members", model.n_members)),
                          velocity_reader=vreader)
-    f.name = cfg.get("name", f.name)
+    f.name, f.checkpoint = cfg.get("name", f.name), ckpt
     return f

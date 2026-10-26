@@ -136,6 +136,7 @@ def test_b_is_rebuilt_from_its_run_and_scored_through_eval(tmp_path):
     x = (np.random.default_rng(1).random((9, S, S)) * 5).astype(np.float32)
     y = f.predict(x, event_id="e", seed=0)
     assert f.name == "a_k2_m2" and y.shape == (2, 20, S, S)
+    assert f.checkpoint == tmp_path / "a.pt"  # absolute paths pass through REPO / path unchanged
 
 
 def test_ablation_grid_configs(tmp_path):
