@@ -105,3 +105,25 @@ def test_lk_matches_ablation_script(real_root):
         want = np.nan_to_num(abl.lucas_kanade(x, masked=True)).astype(np.float32)
         got = f.predict(x, event_id=e, seed=0)[0]
         assert np.allclose(got, np.maximum(want, 0), atol=1e-4), e
+
+
+def test_near_dry_input_gives_zeros_instead_of_failing():
+    """Val case 202102021200: a handful of rainy pixels and no motion broke the S-PROG AR fit (26/10)."""
+    x = np.zeros((9, S, S), np.float32)
+    x[:, 30, 30] = 2.0  # one rainy pixel: below pysteps' no-rain share
+    for f in (PystepsSPROG(timesteps=3), PystepsSTEPS(n_members=2, timesteps=3)):
+        y = f.predict(x, event_id="e", seed=0)
+        assert np.isfinite(y).all() and not y.any()
+
+
+def test_degenerate_cascade_is_counted_and_other_errors_still_raise():
+    f = PystepsSPROG(timesteps=3)
+
+    def boom(msg):
+        def run():
+            raise ValueError(msg)
+        return run
+
+    assert f._guarded("e1", boom("x contains non-finite values")) is None and f.degenerate == ["e1"]
+    with pytest.raises(ValueError, match="other"):
+        f._guarded("e2", boom("other problem"))

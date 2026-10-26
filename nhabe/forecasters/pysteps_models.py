@@ -25,6 +25,10 @@ from nhabe.data.catalog import N_OUT
 log = logging.getLogger(__name__)
 
 DB_THRESHOLD, DB_ZERO, DB_PRECIP_THR = 0.1, -15.0, -10.0
+# pysteps' own no-rain switch: below this share of rainy pixels (over the input frames) S-PROG/STEPS return a
+# zero forecast. A near-dry field (val case 202102021200: 6 rainy pixels, no motion) otherwise has cascade levels
+# with zero variance and the AR fit fails on NaN autocorrelations. 0.05 % = 131 pixels of the 512² grid.
+NORAIN_THR = 5e-4
 N_MOTION_FRAMES = 3
 
 
@@ -66,7 +70,8 @@ class NanStats:
         self.total += frac
         self.worst = max(self.worst, frac)
         if self.cases % self.every == 0:
-            log.info("%s: %d cases, NaN share mean %.4f, max %.4f (last %s)", self.name, self.cases, self.mean,
+            # warning level: `nhabe eval` configures no logging, and only warnings reach stdout.log by default
+            log.warning("%s: %d cases, NaN share mean %.4f, max %.4f (last %s)", self.name, self.cases, self.mean,
                      self.worst, event_id)
 
     @property
@@ -108,6 +113,7 @@ class PystepsSPROG(_Pysteps):
     def __init__(self, *, n_cascade_levels: int = 6, ar_order: int = 2, buffer_mask: int = 10,
                  timesteps: int = N_OUT, threads: int = 1):
         self.n_cascade_levels, self.ar_order = n_cascade_levels, ar_order
+        self.degenerate: list[str] = []
         self.name = f"sprog_c{n_cascade_levels}_ar{ar_order}"
         super().__init__(buffer_mask=buffer_mask, timesteps=timesteps, threads=threads)
 
@@ -123,9 +129,26 @@ class PystepsSPROG(_Pysteps):
         if (db <= DB_PRECIP_THR).all():  # nothing to decompose: S-PROG cannot fit its AR model on a dry field
             return np.zeros((1, self.timesteps, *x.shape[-2:]), np.float32)
         with contextlib.redirect_stdout(io.StringIO()):  # pysteps prints its whole configuration per call
-            y = sprog.forecast(db, v, self.timesteps, precip_thr=DB_PRECIP_THR,
-                               n_cascade_levels=self.n_cascade_levels, ar_order=self.ar_order)
+            y = self._guarded(event_id, lambda: sprog.forecast(
+                db, v, self.timesteps, precip_thr=DB_PRECIP_THR, norain_thr=NORAIN_THR,
+                n_cascade_levels=self.n_cascade_levels, ar_order=self.ar_order))
+        if y is None:
+            return np.zeros((1, self.timesteps, *x.shape[-2:]), np.float32)
         return _clean(from_db(np.asarray(y))[None], self.nan_stats, event_id)
+
+    def _guarded(self, event_id: str, run):
+        """pysteps raises "x contains non-finite values" when a cascade level of the input has no variance (only a
+        few rainy pixels survive above NORAIN_THR). Such a case gets a zero forecast, like pysteps' own no-rain
+        branch, and is counted and logged; any other error still stops the run."""
+        try:
+            return run()
+        except ValueError as e:
+            if "non-finite" not in str(e):
+                raise
+            self.degenerate.append(event_id)
+            log.warning("%s: degenerate cascade on %s (%d so far), zero forecast", self.name, event_id,
+                        len(self.degenerate))
+            return None
 
 
 class PystepsSTEPS(PystepsSPROG):
@@ -144,9 +167,11 @@ class PystepsSTEPS(PystepsSPROG):
         if (db <= DB_PRECIP_THR).all():
             return np.zeros((self.n_members, self.timesteps, *x.shape[-2:]), np.float32)
         with contextlib.redirect_stdout(io.StringIO()):
-            y = steps.forecast(db, v, self.timesteps, n_ens_members=self.n_members,
-                               n_cascade_levels=self.n_cascade_levels, precip_thr=DB_PRECIP_THR, kmperpixel=1.0,
-                               timestep=10, noise_method="nonparametric", ar_order=self.ar_order,
-                               vel_pert_method="bps", probmatching_method="cdf", mask_method="incremental",
-                               seed=seed % 2**32)
+            y = self._guarded(event_id, lambda: steps.forecast(
+                db, v, self.timesteps, n_ens_members=self.n_members, n_cascade_levels=self.n_cascade_levels,
+                precip_thr=DB_PRECIP_THR, norain_thr=NORAIN_THR, kmperpixel=1.0, timestep=10,
+                noise_method="nonparametric", ar_order=self.ar_order, vel_pert_method="bps",
+                probmatching_method="cdf", mask_method="incremental", seed=seed % 2**32))
+        if y is None:
+            return np.zeros((self.n_members, self.timesteps, *x.shape[-2:]), np.float32)
         return _clean(from_db(np.asarray(y)), self.nan_stats, event_id)
