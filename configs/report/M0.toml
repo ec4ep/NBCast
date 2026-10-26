@@ -1,12 +1,38 @@
 # M0 report (TASKS M0-13): baselines on val, before any trained model. Paths are relative to the repo on the GPU
-# host. Pysteps rows are the configs chosen by the grid (M0-11), re-scored with the full metrics.
+# host; `python -m nhabe report configs/report/M0.toml`.
+# Every run must come from the current harness (the "full" block: pooled CSI, FSS, 1 h accumulation, P_QM, RAPSD);
+# a run scored before the full metrics existed is re-scored, not mixed in.
+# Runs still missing are commented out with what they wait for; uncomment them when their metrics.json exists.
 name = "M0"
 title = "M0 — baselines on val (Nhà Bè, NHB_CD1_hyb)"
 reference = "persistence"
 runs = [
+  # --- all val cases (3,373): deterministic baselines and the NowcastNet ensembles scored by their PMM (D-32)
   "runs/eval/persistence/val",
-  "runs/eval/nowcastnet_zs/val",
-  "runs/eval/nowcastnet_zs_2km/val",
-  "runs/eval/nowcastnet_zs/val_indep",
-  "runs/eval/nowcastnet_zs_2km/val_indep",
+  # "runs/eval/nowcastnet_zs/val",        # GPU queue: eval_nowcastnet_zs (re-score with the full block)
+  # "runs/eval/nowcastnet_zs_2km/val",    # GPU queue: eval_nowcastnet_zs (re-score with the full block)
+  # LK: keep only the grid winner by P on val (M0-11, D-31 grid buffer_mask {0, 10})
+  # "runs/eval/lk_b0/val",                # grid pass 1 (runs/grid_m0_11), finishing 26/10 evening
+  # "runs/eval/lk_b10/val",               # grid pass 1 (runs/grid_m0_11), finishing 26/10 evening
+  # S-PROG: keep only the grid winner by P on val (n_cascade_levels {6, 8} x ar_order {1, 2})
+  # "runs/eval/sprog_c6_ar1/val",         # grid pass 2 (runs/grid_m0_11b), near-dry fix, ~27/10 morning
+  # "runs/eval/sprog_c6_ar2/val",
+  # "runs/eval/sprog_c8_ar1/val",
+  # "runs/eval/sprog_c8_ar2/val",
+  # --- val_indep (353 independent cases): ensemble scores (CRPS, rank histogram, spread/skill) and STEPS,
+  #     which is tuned and scored on *_indep only (SPEC §7.1, D-32); persistence is the paired reference here too
+  "runs/eval/persistence/val_indep",       # configs/eval/persistence_val_indep.toml (CPU)
+  # "runs/eval/nowcastnet_zs/val_indep",  # GPU queue: eval_nowcastnet_zs
+  # "runs/eval/nowcastnet_zs_2km/val_indep",
+  # STEPS (8 members): keep only the grid winner by P on val_indep
+  # "runs/eval/steps_c6_ar1_m8/val_indep",  # grid pass 2, after S-PROG, ~27/10 evening
+  # "runs/eval/steps_c6_ar2_m8/val_indep",
+  # "runs/eval/steps_c8_ar1_m8/val_indep",
+  # "runs/eval/steps_c8_ar2_m8/val_indep",
 ]
+
+# Life-cycle groups (D-39): enable once the runs are scored with `groups = "runs/lifecycle/<split>.json"` in their
+# eval TOML (runs/lifecycle/val.json and val_indep.json exist, nhabe.eval.lifecycle). Direction C's primary
+# comparison uses initiation+growth; the initiation-only row is exploratory (reported with its CI, not concluded on).
+# combine = { "initiation+growth" = ["initiation", "growth"] }
+# exploratory = ["initiation"]

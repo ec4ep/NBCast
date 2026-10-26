@@ -1,0 +1,4 @@
+# Persistence on val_indep (353 independent val cases): the paired reference for the val_indep rows of the M0
+# report (NowcastNet zero-shot ensembles, STEPS; D-32 scores ensembles on *_indep). M0.
+model = "persistence"
+split = "val_indep"
