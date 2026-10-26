@@ -21,13 +21,14 @@ def _write_png(path: Path, a: np.ndarray) -> None:
 
 
 def make_root(tmp: Path, event_ids: tuple[str, ...] = ("202108011200",), size: int = SIZE,
-              cov20: dict[str, float] | None = None) -> Path:
+              cov20: dict[str, float] | None = None, gain: dict[str, float] | None = None) -> Path:
     """Tiny radar_prep-like root: hyb = 1 mm/h + frame number, no coverage in the top 4 rows, ppi blanked in the
-    left 8 columns. `cov20` sets the index cov20 of every frame of the given events (default 0.1 = rainy)."""
+    left 8 columns. `cov20` sets the index cov20 of every frame of the given events (default 0.1 = rainy);
+    `gain` multiplies the rain of the given events (default 1), so that cases can differ."""
     rows: dict[str, dict[str, dict]] = {STREAM: {}, PPI_STREAM: {}}
     for event_id in event_ids:
         for k, s in enumerate(EventWindow.from_id(event_id).slots):
-            hyb = np.full((size, size), int((1.0 + k + 3) * 10), np.uint16)
+            hyb = np.full((size, size), int((1.0 + k + 3) * (gain or {}).get(event_id, 1.0) * 10), np.uint16)
             hyb[:4] = 0  # no coverage in the top 4 rows
             ppi = hyb.copy()
             ppi[:, :8] = 0  # blocked sector, filled from cmax in the hybrid frame
@@ -49,7 +50,7 @@ def make_root(tmp: Path, event_ids: tuple[str, ...] = ("202108011200",), size: i
     return tmp
 
 
-@pytest.fixture
+@pytest.fixture(scope="session")  # a plain function: usable from module-scoped fixtures
 def root_factory():
     """`make_root` for tests that need more events, another grid size or dry frames."""
     return make_root

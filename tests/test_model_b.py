@@ -1,0 +1,205 @@
+"""ModelB rows B3 (evolution prior + residual) and B4 (+ exceedance branch) (TASKS M2-04, M2-05, ADR-0004).
+
+The building blocks are tested in tests/test_b_parts.py; here: how ModelB wires them. A random-init prior keeps the
+tests on CPU without the NowcastNet weights (that the eval-mode prior equals NowcastNet's evolved field is a
+@gpu test of b_parts).
+"""
+
+from __future__ import annotations
+
+import numpy as np
+import pytest
+import torch
+
+from nhabe.models.model_b import ModelB
+from nhabe.models.simvp import SimVP
+from nhabe.train.api import TrainConfig
+
+SMALL = {"hid_s": 8, "hid_t": 16, "n_s": 2, "n_t": 2}
+
+
+def model(**kw) -> ModelB:
+    torch.manual_seed(0)
+    return ModelB(TrainConfig(run="b", model="model_b", lr=3e-3), loss="wl1", **SMALL, **kw)
+
+
+def batch(n: int = 2, size: int = 32) -> dict[str, torch.Tensor]:
+    g = torch.Generator().manual_seed(1)
+    x = torch.rand(n, 9, size, size, generator=g) * 20
+    y = torch.roll(x[:, -1:], 2, dims=-1).repeat(1, 20, 1, 1) + torch.rand(n, 20, size, size, generator=g)
+    return {"x": x, "y": y, "mask": torch.ones(n, 20, size, size, dtype=torch.bool)}
+
+
+def test_prior_with_zero_residual_returns_the_prior():
+    m = model(prior="random").eval()
+    torch.nn.init.zeros_(m.net.dec.readout.weight)
+    torch.nn.init.zeros_(m.net.dec.readout.bias)
+    x = batch()["x"]
+    with torch.no_grad():
+        np.testing.assert_allclose(m.predict_mm(x).numpy(), m.prior(x)["x_evo"].clamp(min=0).numpy(), rtol=1e-5,
+                                   atol=1e-5)
+
+
+def test_prior_rows_read_29_frames():
+    assert model(prior="random").net.t_in == 29 and model().net.t_in == 9
+
+
+@pytest.mark.parametrize("kw", [{"prior": "random"}, {"prior": "random", "exceedance": True},
+                                {"exceedance": True}])
+def test_training_reduces_the_loss(kw):
+    m = model(**kw)
+    b = batch()
+    opt = {"main": torch.optim.AdamW([g for g in m.param_groups(m.cfg)["main"]], lr=m.cfg.lr)}
+    first = m.training_step(b, opt, 0)["loss"]
+    for step in range(1, 25):
+        last = m.training_step(b, opt, step)["loss"]
+    assert np.isfinite(last) and last < first
+
+
+def test_loss_terms_are_logged_separately():
+    m = model(prior="random", exceedance=True)
+    logs = m.training_step(batch(), {"main": torch.optim.SGD(m.parameters(), lr=0.0)}, 0)
+    assert {"loss", "loss_pixel", "loss_evo", "loss_cls"} <= set(logs)
+    assert logs["loss"] == pytest.approx(logs["loss_pixel"] + 0.1 * logs["loss_evo"] + 0.1 * logs["loss_cls"],
+                                         rel=1e-5)
+
+
+def test_pretrained_prior_learns_at_a_tenth_of_the_lr():
+    m = model(prior="random")
+    groups = m.param_groups(m.cfg)["main"]
+    prior_ids = {id(p) for p in m.prior.parameters()}
+    prior_group = next(g for g in groups if id(g["params"][0]) in prior_ids)
+    assert prior_group["lr"] == pytest.approx(0.1 * m.cfg.lr) and prior_group["weight_decay"] == 0.0
+    assert sum(len(g["params"]) for g in groups) == len(list(m.parameters()))
+
+
+def test_exceedance_forecaster_exposes_probabilities():
+    m = model(prior="random", exceedance=True).eval()
+    f = m.forecaster()
+    x = np.full((9, 32, 32), 3.0, np.float32)
+    x[:, :2] = np.nan
+    y = f.predict(x, event_id="c", seed=0)
+    assert y.shape == (1, 20, 32, 32) and np.isfinite(y).all() and y.min() >= 0
+    assert f.exceedance_thresholds == (5.0, 10.0, 20.0)
+    p = f.exceedance_probs
+    assert p.shape == (3, 20, 32, 32) and p.dtype == np.float32 and 0 <= p.min() and p.max() <= 1
+
+
+def test_deterministic_rows_have_no_probabilities():
+    f = model().eval().forecaster()
+    f.predict(np.zeros((9, 32, 32), np.float32), event_id="c", seed=0)
+    assert f.exceedance_probs is None
+
+
+def test_gradient_checkpointing_changes_nothing_but_memory():
+    torch.manual_seed(0)
+    a = SimVP(t_in=9, t_out=20, **SMALL)
+    b = SimVP(t_in=9, t_out=20, grad_checkpoint=True, **SMALL)
+    b.load_state_dict(a.state_dict())
+    x = torch.randn(2, 9, 1, 32, 32)
+    out_a, out_b = a(x), b(x)
+    out_a.square().sum().backward()
+    out_b.square().sum().backward()
+    torch.testing.assert_close(out_a, out_b)
+    for pa, pb in zip(a.parameters(), b.parameters(), strict=True):
+        torch.testing.assert_close(pa.grad, pb.grad, rtol=1e-4, atol=1e-6)
+
+
+def test_losses_can_return_the_parts_of_the_same_forward_pass():
+    m = model(prior="random")
+    terms, parts = m.losses(batch(), return_parts=True)
+    assert {"pred_t", "prior"} <= set(parts) and parts["pred_t"].requires_grad
+    torch.testing.assert_close(terms["loss"], m.losses(batch())["loss"])
+
+
+def test_prior_normalisation_is_frozen_from_construction():
+    m = model(prior="random")
+    assert not m.prior.net.training
+    before = {k: v.clone() for k, v in m.prior.state_dict().items()}
+    m.losses(batch())
+    for k, v in m.prior.state_dict().items():
+        torch.testing.assert_close(v, before[k], msg=k)
+
+
+def test_velocity_rows_read_13_more_frames_and_use_them():
+    m = model(prior="random", velocity=True).eval()
+    assert m.net.t_in == 29 + 13
+    x = batch()["x"]
+    vel = torch.randn(2, 13, 32, 32)
+    with torch.no_grad():
+        assert not torch.equal(m.predict_mm(x, vel=vel), m.predict_mm(x, vel=torch.zeros_like(vel)))
+    with pytest.raises(ValueError):
+        m.predict_mm(x)
+
+
+def test_velocity_batch_trains():
+    m = model(velocity=True)
+    b = batch() | {"vel": torch.randn(2, 13, 32, 32)}
+    logs = m.training_step(b, {"main": torch.optim.AdamW(m.parameters(), lr=1e-3)}, 0)
+    assert np.isfinite(logs["loss"])
+
+
+class FakeVelocityReader:
+    def __init__(self):
+        self.calls = []
+
+    def load(self, event_id):
+        from nhabe.data.velocity import VelocityArrays
+
+        self.calls.append(event_id)
+        z = np.zeros((3, 32, 32), np.float32)
+        return VelocityArrays(event_id, z + 5.0, z, z, np.full(3, 15.8, np.float32))
+
+
+def test_velocity_forecaster_reads_the_case_velocity():
+    m = model(velocity=True).eval()
+    vr = FakeVelocityReader()
+    y = m.forecaster(velocity_reader=vr).predict(np.zeros((9, 32, 32), np.float32), event_id="202108011200", seed=0)
+    assert y.shape == (1, 20, 32, 32) and vr.calls == ["202108011200"]
+    with pytest.raises(ValueError):
+        m.forecaster()
+
+
+def test_eval_forecaster_rebuilds_the_trained_model(tmp_path):
+    from nhabe.models.model_b import eval_forecaster
+
+    toml = tmp_path / "b.toml"
+    toml.write_text('run = "bx"\nmodel = "model_b"\n[model_args]\nloss = "wl1"\nexceedance = true\n'
+                    + "".join(f"{k} = {v}\n" for k, v in SMALL.items()))
+    m = ModelB(TrainConfig(run="bx", model="model_b"), loss="wl1", exceedance=True, **SMALL)
+    torch.save({"model": m.state_dict()}, tmp_path / "ckpt.pt")
+    f = eval_forecaster({"train_config": str(toml), "ckpt": str(tmp_path / "ckpt.pt"), "device": "cpu"})
+    x = np.random.default_rng(0).random((9, 32, 32), dtype=np.float32) * 10
+    np.testing.assert_array_equal(f.predict(x, event_id="c", seed=0), m.eval().forecaster().predict(x, event_id="c",
+                                                                                                    seed=0))
+    assert f.name == "bx" and f.exceedance_probs is not None
+
+
+def test_velocity_model_starts_from_the_main_model():
+    """C = main model + 13 zero-initialised velocity inputs (M4-02 option b): same output as the source at init."""
+    src = model(prior="random").eval()
+    c = model(prior="random", velocity=True)
+    c.load_init(src.state_dict())
+    c.eval()
+    x = batch()["x"]
+    with torch.no_grad():
+        torch.testing.assert_close(c.predict_mm(x, vel=torch.randn(2, 13, 32, 32)), src.predict_mm(x),
+                                   rtol=1e-4, atol=1e-4)
+
+
+def test_load_init_same_architecture_is_a_plain_load():
+    a, b = model(prior="random"), model(prior="random")
+    torch.nn.init.ones_(a.net.dec.readout.weight)
+    b.load_init(a.state_dict())
+    torch.testing.assert_close(b.net.dec.readout.weight, a.net.dec.readout.weight)
+
+
+def test_prior_rows_keep_the_b0_translator():
+    """The 29 (or 42) encoded frames are projected to 9 x hid_s before the translator, so B3/B4/C differ from B0-B2
+    by the prior / velocity, not by a 4x larger translator."""
+    b0, b3, c = model(), model(prior="random"), model(prior="random", velocity=True)
+    n = lambda m: sum(p.numel() for p in m.parameters())  # noqa: E731 — a one-line counter
+    assert n(b3.net.hid) == n(b0.net.hid) == n(c.net.hid)
+    assert b0.net.proj is None
+    assert b3.net.proj.in_channels == 29 * SMALL["hid_s"] and b3.net.proj.out_channels == 9 * SMALL["hid_s"]
+    assert c.net.proj.in_channels == 42 * SMALL["hid_s"]
