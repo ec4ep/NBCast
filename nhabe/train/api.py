@@ -24,11 +24,12 @@ class TrainConfig:
     lr: float = 1e-3
     weight_decay: float = 0.05
     batch_size: int = 4
-    crop: int = 256
+    crop: int = 256  # informational only: the crop size is the sampler's (meta/sampler/weights.json, SamplerConfig)
     max_steps: int = 100_000
     max_hours: float = 12.0  # D-27: 12 GPU-hours per main run, 6 per axis-D run
     final_reserve_h: float = 0.75  # kept out of max_hours for the best-vs-last choice on all val cases
     val_every: int = 2_000  # steps between val_indep monitoring passes
+    ckpt_every: int = 1_000  # steps between ckpt_last saves (a crash loses at most this many steps)
     log_every: int = 50
     seed: int = 0
     bf16: bool = True

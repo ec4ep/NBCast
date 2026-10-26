@@ -89,7 +89,7 @@ def cases_for(split: str, manifest: Path | None, root: Path, subset: str | None 
     return load_split(path, name, root=root), path
 
 
-TRAIN_TOML_EXTRAS = {"root", "val_limit"}  # train TOML keys that are not TrainConfig fields
+TRAIN_TOML_EXTRAS = {"root", "val_limit", "device"}  # train TOML keys that are not TrainConfig fields
 
 
 # eval TOML keys that say where and how to score, not which model: left out of the model's identity
@@ -138,9 +138,19 @@ def cmd_eval(config: Path) -> dict:
     return metrics
 
 
+def build_model(cfg: TrainConfig):
+    """The model of a train config, its initial weights fixed by cfg.seed (seeded before construction: the loop's
+    own seeding comes too late for the initialisation)."""
+    import torch
+
+    from nhabe.train.registry import TRAIN_MODELS
+
+    torch.manual_seed(cfg.seed)
+    return TRAIN_MODELS[cfg.model](cfg)
+
+
 def cmd_train(config: Path) -> dict:
     from nhabe.train.loop import train
-    from nhabe.train.registry import TRAIN_MODELS
 
     raw = tomlkit.parse(Path(config).read_text()).unwrap()
     fields = {f.name for f in dataclasses.fields(TrainConfig)}
@@ -168,7 +178,7 @@ def cmd_train(config: Path) -> dict:
             vel_reader = VelocityReader(root)
     if raw.get("val_limit"):  # smoke runs only: never for a run whose numbers are reported
         val_indep, val_all = val_indep[: raw["val_limit"]], val_all[: raw["val_limit"]]
-    model = TRAIN_MODELS[cfg.model](cfg)
+    model = build_model(cfg)
     model.velocity_reader = vel_reader  # validation forecasts of a velocity model read the case's channels
     meta = vel_meta | {"deployed": deployed_stamp(), "split_manifest": _sha256(manifest),
             "clutter": _sha256(clutter_dir / "clutter.png"),

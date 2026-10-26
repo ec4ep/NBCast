@@ -12,6 +12,7 @@ from __future__ import annotations
 import dataclasses
 import json
 import math
+import os
 import time
 from collections.abc import Callable, Sequence
 from pathlib import Path
@@ -130,9 +131,11 @@ def train(cfg: TrainConfig, model: TrainableModel, reader: EventReader, train_id
     def elapsed() -> float:  # training time over every segment of the run: the D-27 cap is per run, not per process
         return elapsed_before + clock() - t_start
 
-    def save(path: Path) -> None:
+    def save(path: Path) -> None:  # atomic: a crash mid-write must not leave a truncated checkpoint
+        tmp = path.with_name(path.name + ".tmp")
         torch.save({"model": model.state_dict(), "opt": {n: o.state_dict() for n, o in opts.items()},
-                    "step": step, "best": best, "elapsed_s": elapsed()}, path)
+                    "step": step, "best": best, "elapsed_s": elapsed()}, tmp)
+        os.replace(tmp, path)
 
     autocast = torch.autocast(dev.type, dtype=torch.bfloat16, enabled=cfg.bf16)
     if dev.type == "cuda":
@@ -163,6 +166,8 @@ def train(cfg: TrainConfig, model: TrainableModel, reader: EventReader, train_id
                        "s_per_iter": (now - t_log) / n_log, "vram_peak_gb": round(vram, 3),
                        "hours": (elapsed_before + now - t_start) / 3600, **logs})
             t_log, n_log = now, 0
+        if step % cfg.ckpt_every == 0 and step % cfg.val_every != 0:
+            save(ckpt_last)
         if step % cfg.val_every == 0:
             score = validate(model, reader, val_indep, "val_indep")
             log.write({"step": step, "val_indep_P": score[0], "val_indep_csi1": score[1]})

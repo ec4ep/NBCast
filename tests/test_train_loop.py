@@ -249,3 +249,27 @@ def test_resume_with_zero_steps_only_redoes_the_final_choice(root_factory, tmp_p
     selected = run(cfg, reader, weights, tmp_path)
     assert selected["steps"] == 40 and sum("loss" in r for r in records(tmp_path)) == n_train
     assert "val_csi1" in json.loads((tmp_path / "runs" / "tiny" / "selected.json").read_text())
+
+
+def test_last_checkpoint_is_saved_between_validations(root_factory, tmp_path):
+    """A crash loses at most ckpt_every steps (not a whole val_every hour); saves are atomic (no .tmp left)."""
+    cfg, reader, weights = setup(root_factory, tmp_path, max_steps=30, ckpt_every=10)
+    cfg.val_every = 1000
+    with pytest.raises(FloatingPointError):
+        run(cfg, reader, weights, tmp_path, model=Tiny(cfg, poison_at=25))
+    out = tmp_path / "runs" / "tiny"
+    assert torch.load(out / "ckpt_last.pt", weights_only=False)["step"] == 20
+    assert not list(out.glob("*.tmp"))
+
+
+def test_seed_fixes_the_initial_weights(monkeypatch):
+    """`nhabe train` seeds torch before building the model: the same seed gives the same initial weights."""
+    from nhabe.__main__ import build_model
+
+    cfg = TrainConfig(run="tiny", model="model_b", seed=3, model_args={"hid_s": 8, "hid_t": 16, "n_s": 2, "n_t": 2})
+    torch.manual_seed(123)
+    a = build_model(cfg)
+    torch.manual_seed(456)
+    b = build_model(cfg)
+    for (k, va), vb in zip(a.state_dict().items(), b.state_dict().values(), strict=True):
+        torch.testing.assert_close(va, vb, msg=k)
