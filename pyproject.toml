@@ -11,6 +11,9 @@ dependencies = [
     "torch==2.8.*",
     "pysteps==1.18.0",
     "tomlkit",
+    "matplotlib==3.10.6",  # already in the .venv through pysteps; figures (clutter, showcase, thesis export)
+    "einops==0.8.2",  # STLDM (third_party/stldm), installed 26/10 with the user's approval
+    "tqdm==4.70.1",  # STLDM imports it
 ]
 
 [dependency-groups]

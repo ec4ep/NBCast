@@ -13,4 +13,8 @@ KEY=${NHABE_GPU_KEY:-$HOME/.ssh/id_ed25519_cpfs_ubuntu}
 mkdir -p docs/results
 scp -i "$KEY" -o BatchMode=yes "$HOST:nhabe-nowcast/runs/reports/$name/$name.md" \
     "$HOST:nhabe-nowcast/runs/reports/$name/$name.json" docs/results/
+if ssh -i "$KEY" -o BatchMode=yes "$HOST" "test -d nhabe-nowcast/runs/reports/$name/thesis"; then
+  mkdir -p "docs/results/thesis/$name"
+  scp -i "$KEY" -o BatchMode=yes "$HOST:nhabe-nowcast/runs/reports/$name/thesis/*" "docs/results/thesis/$name/"
+fi
 echo "docs/results/$name.md, docs/results/$name.json"

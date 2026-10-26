@@ -71,7 +71,7 @@
 - **Kiểm:** `UT(tests/test_ensemble_metrics.py)`.
 - **Phụ thuộc:** M0-06 · **GPU:** 0.
 
-#### M0-10 · Bootstrap khối, báo cáo, check-results · H · M · ✅ 26/10: `nhabe report` → runs/reports, `scripts/fetch_results.sh` → docs/results, `nhabe check-results` (10 test; 6 lỗi cài thử bị bắt, gồm đổi chỗ 2 ô, bỏ ghép cặp, trung bình tỉ số theo ngày). P_QM bootstrap trên H/M/F/R sau ánh xạ theo ngày (chính xác, nhẹ ~300×)
+#### M0-10 · Bootstrap khối, báo cáo, check-results · H · M · ✅ 26/10: `nhabe report` → runs/reports, `scripts/fetch_results.sh` → docs/results, `nhabe check-results` (10 test; 6 lỗi cài thử bị bắt, gồm đổi chỗ 2 ô, bỏ ghép cặp, trung bình tỉ số theo ngày). P_QM bootstrap trên H/M/F/R sau ánh xạ theo ngày (chính xác, nhẹ ~300×). Soát code 26/10 (code-reviewer qua phiên D): 9 phát hiện, 8 đã sửa có test; bootstrap đổi sang khối vòng (D-40)
 - **Làm:** moving-block bootstrap (khối 5; độ nhạy 3, 7; paired; `default_rng` riêng); tự tương quan bậc 1 của hiệu và tỉ phần 5 ngày lớn nhất; `nhabe report` → `docs/results/<Mx>.md` + JSON; `nhabe check-results` (C4).
 - **Xong khi:** bootstrap tái lập với seed; CI co về 0 khi hai model giống hệt; `check-results` bắt được một số bị sửa tay trong `.md`.
 - **Kiểm:** `UT(tests/test_bootstrap.py tests/test_report.py)`.
@@ -205,7 +205,8 @@ Mỗi tiêu chí "xong khi" ở trên phải có test có thể **trượt** khi
 
 #### M2-06 · B seed 2, 3 · H — **GPU:** 24 giờ · **Phụ thuộc:** M2-05
 
-#### M2-07 · Báo cáo M2 (val) · H · S
+#### M2-07 · Báo cáo M2 (val) · H · S · ◐ công cụ xong 26/10: report có bảng ensemble/CRPS ghép cặp (D-32), Brier/reliability (D-34), RAPSD theo bước sóng (cả member 1), tốc độ (S8), ca suy biến; chờ run
+- **Ghi chú 26/10:** P(B0) = 0 ở mọi checkpoint là hành vi thật của MSE trong không gian T (dự báo không đạt 10 mm/h từ +60 phút; đã kiểm trên crop train và ca val, không phải lỗi). Bảng M2 ghi rõ điều này, kèm CSI ≥1 mm/h và bias. Checkpoint B0 chọn lại bằng luật (P, CSI≥1, muộn hơn) qua `configs/train/b0_reselect.toml`.
 - **Xong khi:** bảng ablation B0 → B4 có `P`, `P_QM`, bias, FAR, RAPSD, CI khối; kiểm tiêu chí M2 (B so với LK/S-PROG ở ≥10 mm/h, lead > 60 phút) trên val; `check-results` qua.
 - **Phụ thuộc:** M2-06, M0-13 · **GPU:** ~1 giờ.
 
@@ -237,7 +238,7 @@ Mỗi tiêu chí "xong khi" ở trên phải có test có thể **trượt** khi
 #### M4-02 · Model C + run C-base và C · H (model, loop) + D (dữ liệu velocity: `VelocityCrops`, `velocity_windows`, `velocity_input`, xong 26/10) · S · ◐ code xong 26/10: ModelB `velocity` (13 khung đặt đầu input), `velocity`/`velocity_subset` trong TrainConfig, `init` + `load_init` (C khởi tạo từ model chính, kênh mới = 0, D: `c_init.py`); C và C-base train tiếp cùng số bước (lựa chọn (b))
 - **Xong khi:** C-base (model chính train lại trên tập có velocity) và C cùng tập ca, cùng trần giờ; `P` val. · **Phụ thuộc:** M4-01, checkpoint M3 · **GPU:** 24 giờ.
 
-#### M4-03 · Phân giai đoạn vòng đời + báo cáo M4 (val) · D (phân loại, xong 26/10: `nhabe/eval/lifecycle.py`, 12 test) + H (tách metric, báo cáo) · S
+#### M4-03 · Phân giai đoạn vòng đời + báo cáo M4 (val) · D (phân loại, xong 26/10: `nhabe/eval/lifecycle.py`, 12 test) + H (tách metric, báo cáo) · S · H phần tách metric xong 26/10: eval TOML `groups`, `daily_counts_by_group.npz`, report `combine`/`exploratory` (D-39), ghép cặp theo nhóm chỉ khi cùng phân nhóm
 - **Xong khi:** phân loại khởi phát / phát triển / tan / ổn định theo SPEC §7.6 có test tổng hợp; metric tách theo giai đoạn, so sánh chính trên nhóm gộp khởi phát + phát triển (D-39); `check-results` qua. · **Phụ thuộc:** M4-02.
 
 ## D — Trục pretrain → fine-tune (08/11 → 11/11)
@@ -247,11 +248,11 @@ Mỗi tiêu chí "xong khi" ở trên phải có test có thể **trượt** khi
 
 ## F — Đóng băng và chấm test (11/11 → 13/11)
 
-#### F-01 · Đóng băng ⚑ · H
+#### F-01 · Đóng băng ⚑ · H · ◐ công cụ xong 26/10: `nhabe freeze` (config test + test_indep, checkpoint ghim theo sha256, eval đóng băng từ chối checkpoint đổi); còn chờ user chọn model
 - **Làm:** config `frozen = true` cho mọi model (checkpoint, config, commit); user xác nhận tên các model được tuyên bố (B, A, C).
 - **Vì sao ⚑:** test chỉ được chấm một lần (D-31).
 
-#### F-02 · Chấm test một lần + xuất cho luận văn · H
+#### F-02 · Chấm test một lần + xuất cho luận văn · H · ◐ công cụ xong 26/10: `nhabe export-thesis` (CSV + PNG từ JSON của report); P_QM test fit từ run val cùng model_id, không limit
 - **Xong khi:** mọi model trong `test_access.log` đúng một lần; `metrics.json`, `speed.json`, `bootstrap.json`; `docs/results/thesis/` (CSV + PNG); `check-results` qua. · **Phụ thuộc:** F-01 · **GPU:** ~30 giờ.
 
 ## Bảng mốc

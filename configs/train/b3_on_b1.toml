@@ -1,0 +1,27 @@
+# B3 on top of B1 (M2-04/M2-05, ADR-0004): NowcastNet evolution prior (MRMS weights) + SimVP residual
+# on [T(x), T(x_evo)] (29 frames, projected to 9 before the translator = B0's size), + 0.1 x J_evo.
+# Use this file if B1 wins B1 vs B2 on val P; copy it to configs/train/b3.toml then.
+# max_steps and batch: CHECK against runs/b3_smoke (VRAM, s/iter with checkpointing) before queueing.
+# Validation ~1.5 s/case (prior + 29 frames): final best-vs-last on all val ~3 h.
+run = "b3"
+model = "model_b"
+lr = 1e-3  # SPEC §7.3 (OpenSTL)
+weight_decay = 0.05
+batch_size = 2
+crop = 256
+max_steps = 40000  # placeholder: (12 - 3 reserve - ~1.2 h validation) h at the smoke's s/iter
+max_hours = 12.0
+final_reserve_h = 3.0
+val_every = 7500
+log_every = 50
+seed = 0
+
+[model_args]
+loss = "wl1"
+prior = "mrms"
+lam_evo = 0.1
+grad_checkpoint = true
+hid_s = 64
+hid_t = 256
+n_s = 4
+n_t = 8

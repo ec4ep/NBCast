@@ -25,7 +25,7 @@
 | S1 | Harness chấm chạy hết `test_cases` (4.230 ca) cho mọi model, ra JSON theo §5.6 | `nhabe eval` + test tích hợp |
 | S2 | Adapter persistence cho điểm khớp tuyệt đối với persistence tính trực tiếp | test `test_persistence_matches_direct` |
 | S3 | Mọi model đã train ≥ persistence ở +10 phút (CSI ≥1 mm/h); bias ở 1 mm/h trong [0,7; 1,5] | bảng sanity trong `docs/results/M*.md` |
-| S4 (chính) | B và A: chỉ số chính `P` (CSI ≥10 mm/h, trung bình lead +70…+180, D-15) **và** `P_QM` (sau khớp phân vị) cao hơn từng đối chứng, CI 95% của hiệu (moving-block bootstrap theo ngày) không chứa 0 — hoặc ghi rõ đối chứng nào chưa thắng | bảng chính + `bootstrap.json` |
+| S4 (chính) | B và A: chỉ số chính `P` (CSI ≥10 mm/h, trung bình lead +70…+180, D-15) **và** `P_QM` (sau khớp phân vị) cao hơn từng đối chứng, CI 95% của hiệu (block bootstrap vòng theo ngày, D-29/D-40) không chứa 0 — hoặc ghi rõ đối chứng nào chưa thắng | bảng chính + `bootstrap.json` |
 | S5 | A hơn B về pooled CSI / RAPSD / CRPS mà bias ở 1 và 10 mm/h không xa 1 hơn B; rank histogram không lệch nặng | bảng M3 |
 | S6 | C: ablation có/không velocity, tách theo giai đoạn khởi phát / phát triển / tan (§7.6) | bảng M4 |
 | S7 | D: ở mức 25% dữ liệu train, so pretrain với train từ đầu (D-27) | bảng + JSON |
@@ -133,7 +133,7 @@ Thứ tự build: `data` → `eval` + `forecasters` + `classic` + NowcastNet zer
 
 ### 5.3 Ý nghĩa thống kê
 - Lưu contingency theo **ngày lịch** (mảng `[n_ngày, 20 lead, 6 ngưỡng, 4]`, gồm mọi ngày của tập, ngày khô = 0) cho mỗi model.
-- **Moving-block bootstrap trên chuỗi ngày (D-29):** các ngày liên tiếp trong đợt mưa tương quan với nhau, nên lấy lại theo khối 5 ngày thay vì từng ngày độc lập (kiểm độ nhạy với khối 3 và 7 ngày). 10.000 lần, seed 0, khoảng phân vị 95%; cùng chỉ số khối cho mọi model trong một lần lấy (paired).
+- **Block bootstrap vòng trên chuỗi ngày (D-29, D-40):** các ngày liên tiếp trong đợt mưa tương quan với nhau, nên lấy lại theo khối 5 ngày thay vì từng ngày độc lập (kiểm độ nhạy với khối 3 và 7 ngày); khối được vòng từ ngày cuối về ngày đầu (Politis & Romano) để mọi ngày có cùng trọng số kỳ vọng. 10.000 lần, seed 0, khoảng phân vị 95%; cùng chỉ số khối cho mọi model trong một lần lấy (paired).
 - Báo kèm tự tương quan bậc 1 của hiệu theo ngày, và tỉ phần H+M+F của 5 ngày lớn nhất.
 - Báo CI cho chỉ số chính, cho hiệu giữa từng cặp (model mới − đối chứng), và cho các ô của bảng chính.
 
