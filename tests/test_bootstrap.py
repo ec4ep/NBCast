@@ -31,15 +31,23 @@ def daily_counts(seed: int, n_days: int = 40, shape: tuple[int, ...] = ()) -> np
     return rng.integers(1, 50, (n_days, *shape, 4)).astype(np.int64)
 
 
-def test_indices_are_runs_of_block():
+def test_indices_are_circular_runs_of_block():
+    """D-40: circular block bootstrap, a block may wrap from the last day to the first."""
     n_days, block = 23, 5
     idx = block_indices(n_days, block, REPS, np.random.default_rng(0))
     assert idx.shape == (REPS, n_days) and idx.min() >= 0 and idx.max() <= n_days - 1
     starts = idx[:, ::block]
-    assert starts.max() <= n_days - block and len(np.unique(starts)) == n_days - block + 1
+    assert len(np.unique(starts)) == n_days  # every day can start a block
     for j in range(0, n_days, block):
         run = idx[:, j: j + block]
-        np.testing.assert_array_equal(run, run[:, :1] + np.arange(run.shape[1]))
+        np.testing.assert_array_equal(run, (run[:, :1] + np.arange(run.shape[1])) % n_days)
+
+
+def test_every_day_has_the_same_expected_weight():
+    """The moving-block bootstrap draws the first and last days of the calendar less often (day 1 of 91 with
+    blocks of 5: 0.22 against 1.05 mid-calendar); the circular one gives every day weight 1 on average."""
+    w = block_weights(91, 5, 20_000, np.random.default_rng(0)).mean(axis=0)
+    np.testing.assert_allclose(w, 1.0, atol=0.05)
 
 
 def test_weights_count_block_indices():
@@ -193,3 +201,13 @@ def test_top_k_share():
     daily[:, 1, 1] = 1  # one miss every day, the other slice
     assert top_k_share(daily, k=1) == pytest.approx(51 / 107)
     assert np.isnan(top_k_share(np.zeros((7, 4), np.int64)))
+
+
+def test_lag1_pairs_only_consecutive_calendar_days():
+    """On the val calendar (days 1-3 of each month) the 3rd and the next 1st are 28+ days apart: not a lag-1 pair."""
+    import datetime as dt
+
+    days = [dt.date(2021, m, d) for m in (1, 2, 3, 4) for d in (1, 2, 3)]
+    x = np.array([1.0, 2.0, 3.0] * 4)  # rises within each month, drops across the gap
+    assert lag1_autocorrelation(x, days) == pytest.approx(1.0)
+    assert lag1_autocorrelation(x) < 0.5  # every neighbour paired: the drops pull it down

@@ -13,6 +13,7 @@ run (`<run dir>/../val`). In the bootstrap the map stays fixed and only the days
 
 from __future__ import annotations
 
+import datetime as dt
 import difflib
 import json
 import math
@@ -33,13 +34,16 @@ from .protocol import (
     TABLE_LEADS,
     THRESHOLDS,
 )
-from .provenance import assert_pairable
+from .provenance import ProvenanceError, assert_pairable
 from .qm import PRED, fit_quantile_map, mapped_contingency
 from .spatial import ACCUM_THRESHOLDS_MM, FSS_SCALES, POOL_KERNELS, fss_from_sums
+from .spectral import RAPSD_LEADS
 
 K10 = THRESHOLDS.index(PRIMARY_THRESHOLD)
 LEADS = [lead - 1 for lead in PRIMARY_LEADS]  # 0-based indices of the primary leads
 BLOCKS = tuple(sorted({BOOTSTRAP_BLOCK_DAYS, *BOOTSTRAP_SENSITIVITY_BLOCKS}))
+WAVELENGTHS_KM = (4, 8, 16, 32, 64)  # RAPSD ratio reported at these scales (1 km pixels)
+SPEED_KEYS = ("device", "n_params", "vram_peak_gb", "n_members", "s_per_forecast_median", "s_per_member_median")
 
 
 class Run:
@@ -50,9 +54,17 @@ class Run:
         self.shown = shown or str(path)  # as written in the spec: the report must not depend on the checkout
         self.metrics = json.loads((self.path / "metrics.json").read_text())
         self.meta = json.loads((self.path / "meta.json").read_text())
-        self.counts = np.load(self.path / "daily_counts.npz")["counts"]
+        counts = np.load(self.path / "daily_counts.npz")
+        self.counts = counts["counts"]
+        self.days = [dt.date.fromisoformat(str(d)) for d in counts["days"]]
         sums = self.path / "daily_sums.npz"
         self.sums = dict(np.load(sums)) if sums.exists() else None
+        ens = self.path / "daily_ensemble_sums.npz"
+        self.ens = dict(np.load(ens)) if ens.exists() else None  # *_indep: CRPS (all), rank/spread (ensembles)
+        grouped = self.path / "daily_counts_by_group.npz"  # life-cycle stages (D-39)
+        self.groups = ({k: v for k, v in np.load(grouped).items() if k != "days"} if grouped.exists() else None)
+        speed = self.path.parent / "speed.json"  # S8, one per model (nhabe.eval.speed)
+        self.speed = json.loads(speed.read_text()) if speed.exists() else None
         self.model, self.split = self.meta["model"], self.meta["split"]
 
 
@@ -93,7 +105,17 @@ def _qm_fit_run(run: Run) -> Run | None:
     if run.split.startswith("val"):
         return run
     val = run.path.parent / "val"
-    return Run(val) if (val / "metrics.json").exists() else None
+    if not (val / "metrics.json").exists():
+        return None
+    fit = Run(val)
+    # D-30: the map must come from this model's full val run, scored with the same masks and manifest
+    keys = ("model", "model_id", "split_manifest", "clutter", "eval_config")
+    wrong = [k for k in keys if fit.meta.get(k) != run.meta.get(k)]
+    if fit.meta.get("limit"):
+        wrong.append(f"limit={fit.meta['limit']}")
+    if wrong:
+        raise ProvenanceError(f"{run.model} {run.split}: {val} cannot fit its quantile map ({', '.join(wrong)})")
+    return fit
 
 
 def daily_p(counts: np.ndarray) -> np.ndarray:
@@ -101,6 +123,56 @@ def daily_p(counts: np.ndarray) -> np.ndarray:
     with np.errstate(invalid="ignore", divide="ignore"):
         csi = scores(counts)["csi"][:, :, K10]
         return np.where(np.isnan(csi[:, LEADS]).any(axis=1), np.nan, csi[:, LEADS].mean(axis=1))
+
+
+def _crps(total: np.ndarray) -> float:
+    """Mean fair CRPS over the primary leads from summed (leads, 2) = [sum, pixels]."""
+    with np.errstate(invalid="ignore", divide="ignore"):
+        return float(np.mean((total[:, 0] / total[:, 1])[LEADS]))
+
+
+def _ensemble_row(run: Run, reps: int, seed: int) -> dict:
+    out = {"n_members": run.metrics["ensemble"]["n_members"],
+           "crps_fair": _ci(bootstrap_ci(_crps, run.ens["crps_fair"], reps=reps, seed=seed))}
+    if "rank_hist" in run.ens:
+        ens = run.metrics["ensemble"]
+        rank = run.ens["rank_hist"].sum(axis=0)[LEADS].sum(axis=0).astype(np.float64)
+        csi = np.array(ens["member_mean_csi"], dtype=float)[:, THRESHOLDS.index(PRIMARY_THRESHOLD)]
+        out |= {"spread_skill": _mean_primary(np.array(ens["spread_skill"], dtype=float)),
+                "rank_hist": [float(v) for v in rank / rank.sum()],
+                "member_mean_P": _mean_primary(csi)}
+    return out
+
+
+def _spectra(psd: np.ndarray) -> dict:
+    """{lead: {wavelength km: forecast/observed power}} from summed (RAPSD leads, 2, k) spectra."""
+    side = 2 * psd.shape[-1]
+    out = {}
+    for j, lead in enumerate(RAPSD_LEADS):
+        with np.errstate(invalid="ignore", divide="ignore"):
+            ratio = psd[j, 0] / psd[j, 1]
+        out[str(lead)] = {str(w): _float(ratio[side // w]) for w in WAVELENGTHS_KM if 1 <= side // w < psd.shape[-1]}
+    return out
+
+
+def _group_counts(run: Run, combine: Mapping[str, list[str]]) -> dict[str, np.ndarray]:
+    """Daily counts per group, plus the combined groups of the spec (e.g. initiation+growth, D-39)."""
+    out = dict(run.groups)
+    for name, parts in combine.items():
+        out[name] = sum(run.groups[g] for g in parts)
+    return out
+
+
+def _group_rows(run: Run, spec: Mapping, reps: int, seed: int) -> dict | None:
+    if run.groups is None:
+        return None
+    combine, exploratory = spec.get("combine", {}), set(spec.get("exploratory", []))
+    n = {g: v["n_cases"] for g, v in run.metrics["by_group"].items()}
+    for name, parts in combine.items():
+        n[name] = sum(n[g] for g in parts)
+    return {g: {"n_cases": n[g], "exploratory": g in exploratory,
+                "P": _ci(bootstrap_ci(primary_endpoint, daily, reps=reps, seed=seed))}
+            for g, daily in _group_counts(run, combine).items()}
 
 
 def summarize(run: Run, reps: int, seed: int) -> dict:
@@ -113,8 +185,9 @@ def summarize(run: Run, reps: int, seed: int) -> dict:
         "bias10": _mean_primary(sc["bias"][:, K10]), "far10": _mean_primary(sc["far"][:, K10]),
         "pod10": _mean_primary(sc["pod"][:, K10]),
         "csi_table": [[_float(sc["csi"][lead - 1, k]) for lead in TABLE_LEADS] for k in range(len(THRESHOLDS))],
+        "csi_leads": [[_float(v) for v in sc["csi"][:, k]] for k in range(len(THRESHOLDS))],  # every lead (figures)
         "top5_share": _float(top_k_share(run.counts)),
-        "lag1_daily_P": _float(lag1_autocorrelation(daily_p(run.counts))),
+        "lag1_daily_P": _float(lag1_autocorrelation(daily_p(run.counts), run.days)),
         "P_QM": None,
     }
     qm = _qm_counts(run, _qm_fit_run(run))
@@ -132,10 +205,31 @@ def summarize(run: Run, reps: int, seed: int) -> dict:
             row["accum_csi"] = [[_float(v) for v in hour] for hour in accum]
             mae = s["accum_abs"].sum(axis=0)
             row["accum_mae_mm"] = [_float(v) for v in mae[:, 0] / mae[:, 1]]
-    if "ensemble" in run.metrics:
-        crps = np.array(run.metrics["ensemble"]["crps_fair"], dtype=float)
-        row["crps_fair"] = _mean_primary(crps)
+        if "exc_brier" in s:
+            brier = s["exc_brier"].sum(axis=0)  # (leads, K, 2)
+            thr = run.metrics["full"]["exceedance"]["thresholds_mm_h"]
+            row["brier"] = {f"{t:g}": _mean_primary(brier[:, k, 0] / brier[:, k, 1]) for k, t in enumerate(thr)}
+            rel = s["exc_reliability"].sum(axis=0)[LEADS].sum(axis=0)  # (K, bins, 3) = n, sum p, events
+            row["reliability"] = {f"{t:g}": [[_float(b[1] / b[0]), _float(b[2] / b[0]), int(b[0])] if b[0] else
+                                              [None, None, 0] for b in rel[k]] for k, t in enumerate(thr)}
+        if "rapsd" in s:
+            row["rapsd_ratio"] = _spectra(s["rapsd"].sum(axis=0))
+        if "rapsd_member1" in s:
+            row["rapsd_member1_ratio"] = _spectra(s["rapsd_member1"].sum(axis=0))
+    if run.ens is not None:
+        row["ensemble"] = _ensemble_row(run, reps, seed)
+    row["speed"] = {k: run.speed.get(k) for k in SPEED_KEYS} if run.speed else None
+    row["degenerate_cases"] = len(run.meta.get("degenerate_cases", []))
     return row
+
+
+def _compare_groups(run: Run, ref: Run, spec: Mapping, reps: int, seed: int) -> dict | None:
+    if run.groups is None or ref.groups is None:
+        return None
+    if run.meta.get("groups") != ref.meta.get("groups"):
+        raise ProvenanceError(f"groups: {run.model} and {ref.model} use different case -> group assignments")
+    a, b = _group_counts(run, spec.get("combine", {})), _group_counts(ref, spec.get("combine", {}))
+    return {g: _ci(bootstrap_ci(primary_endpoint, a[g], b[g], reps=reps, seed=seed)) for g in a}
 
 
 def compare(run: Run, ref: Run, reps: int, seed: int) -> dict:
@@ -143,10 +237,12 @@ def compare(run: Run, ref: Run, reps: int, seed: int) -> dict:
     assert_pairable(run.meta, ref.meta)
     out: dict = {"P": {str(b): _ci(bootstrap_ci(primary_endpoint, run.counts, ref.counts, block=b, reps=reps,
                                                 seed=seed)) for b in BLOCKS}}
-    out["lag1_daily_diff"] = _float(lag1_autocorrelation(daily_p(run.counts) - daily_p(ref.counts)))
+    out["lag1_daily_diff"] = _float(lag1_autocorrelation(daily_p(run.counts) - daily_p(ref.counts), run.days))
     qa, qb = _qm_counts(run, _qm_fit_run(run)), _qm_counts(ref, _qm_fit_run(ref))
     if qa is not None and qb is not None:
         out["P_QM"] = _ci(bootstrap_ci(_p_mapped, qa, qb, reps=reps, seed=seed))
+    if run.ens is not None and ref.ens is not None:  # D-32: an ensemble pairs with a deterministic model on CRPS
+        out["crps_fair"] = _ci(bootstrap_ci(_crps, run.ens["crps_fair"], ref.ens["crps_fair"], reps=reps, seed=seed))
     return out
 
 
@@ -162,10 +258,13 @@ def build_report(spec: Mapping, root: Path | None = None) -> dict:
         names = [r.model for r in group]
         if len(set(names)) != len(names):
             raise ValueError(f"split {split}: a model appears twice: {names}")
-        part = {"runs": {r.model: summarize(r, reps, seed) for r in group}, "vs_reference": {}}
+        part = {"runs": {r.model: summarize(r, reps, seed) | {"by_group": _group_rows(r, spec, reps, seed)}
+                         for r in group}, "vs_reference": {}}
         ref = next((r for r in group if r.model == spec["reference"]), None)
         if ref is not None:
-            part["vs_reference"] = {r.model: compare(r, ref, reps, seed) for r in group if r is not ref}
+            part["vs_reference"] = {r.model: compare(r, ref, reps, seed)
+                                    | {"by_group": _compare_groups(r, ref, spec, reps, seed)}
+                                    for r in group if r is not ref}
         report["splits"][split] = part
     return report
 
@@ -178,6 +277,74 @@ def _ci_text(c: Mapping | None) -> str:
     if c is None:
         return "—"
     return f"{_f(c['estimate'])} [{_f(c['low'])}, {_f(c['high'])}]"
+
+
+def _extra_sections(rows: Mapping[str, Mapping]) -> list[str]:
+    """Ensemble, exceedance, spectra, speed and degenerate-case tables, each only when some run has the numbers."""
+    out: list[str] = []
+    ens = {n: r["ensemble"] for n, r in rows.items() if r.get("ensemble")}
+    if ens:
+        out += [f"Ensemble (D-32), leads {PRIMARY_LEADS[0]}–{PRIMARY_LEADS[-1]}; a one-member model's CRPS is its MAE:",
+                "", "| model | members | CRPS (mm/h) [95% CI] | spread/skill | rank histogram, outer bins | "
+                "member-mean P |", "|---|---|---|---|---|---|"]
+        for name, e in ens.items():
+            rank = e.get("rank_hist")
+            outer = f"{rank[0]:.3f} / {rank[-1]:.3f} (uniform {1 / len(rank):.3f})" if rank else "—"
+            out.append(f"| {name} | {e['n_members']} | {_ci_text(e['crps_fair'])} | {_f(e.get('spread_skill'))} | "
+                       f"{outer} | {_f(e.get('member_mean_P'))} |")
+        out.append("")
+    exc = {n: r["brier"] for n, r in rows.items() if r.get("brier")}
+    if exc:
+        thr = list(next(iter(exc.values())))
+        out += [f"Exceedance probabilities (D-34): Brier score, leads {PRIMARY_LEADS[0]}–{PRIMARY_LEADS[-1]}:", "",
+                "| model | " + " | ".join(f"P(≥{t})" for t in thr) + " |", "|---|" + "---|" * len(thr)]
+        out += [f"| {n} | " + " | ".join(_f(b.get(t)) for t in thr) + " |" for n, b in exc.items()]
+        out.append("")
+    spec = {n: r["rapsd_ratio"] for n, r in rows.items() if r.get("rapsd_ratio")}
+    spec |= {f"{n} (member 1)": r["rapsd_member1_ratio"] for n, r in rows.items() if r.get("rapsd_member1_ratio")}
+    if spec:
+        out += ["Spectra: forecast / observed power (RAPSD, central 256 km) by wavelength; < 1 = too smooth:", "",
+                "| model | lead | " + " | ".join(f"{w} km" for w in WAVELENGTHS_KM) + " |",
+                "|---|---|" + "---|" * len(WAVELENGTHS_KM)]
+        for n, by_lead in spec.items():
+            for lead, ratios in by_lead.items():
+                out.append(f"| {n} | +{int(lead) * 10} min | "
+                           + " | ".join(_f(ratios.get(str(w)), 2) for w in WAVELENGTHS_KM) + " |")
+        out.append("")
+    speed = {n: r["speed"] for n, r in rows.items() if r.get("speed")}
+    if speed:
+        out += ["Speed (S8, batch 1, 512², median of 50 after 5 warm-ups):", "",
+                "| model | device | parameters (M) | peak VRAM (GB) | s / forecast | s / member |",
+                "|---|---|---|---|---|---|"]
+        for n, sp in speed.items():
+            params = None if sp.get("n_params") is None else sp["n_params"] / 1e6
+            out.append(f"| {n} | {sp.get('device') or '—'} | {_f(params, 2)} | {_f(sp.get('vram_peak_gb'), 2)} | "
+                       f"{_f(sp.get('s_per_forecast_median'))} | {_f(sp.get('s_per_member_median'))} |")
+        out.append("")
+    degenerate = {n: r["degenerate_cases"] for n, r in rows.items() if r.get("degenerate_cases")}
+    if degenerate:
+        out += ["Cases where the adapter fell back to a zero forecast: "
+                + ", ".join(f"{n} {k}" for n, k in degenerate.items()) + ".", ""]
+    return out
+
+
+def _group_section(rows: Mapping, diffs: Mapping, reference: str) -> list[str]:
+    grouped = {n: r["by_group"] for n, r in rows.items() if r.get("by_group")}
+    if not grouped:
+        return []
+    names = list(next(iter(grouped.values())))
+    first = next(iter(grouped.values()))
+    heads = [f"{g} (exploratory)" if first[g]["exploratory"] else g for g in names]
+    out = ["By group (life-cycle stage, D-39): P [95% CI] (cases); an exploratory group is reported, not concluded on:",
+           "", "| model | " + " | ".join(heads) + " |", "|---|" + "---|" * len(names)]
+    out += [f"| {n} | " + " | ".join(f"{_ci_text(by[g]['P'])} ({by[g]['n_cases']})" for g in names) + " |"
+            for n, by in grouped.items()]
+    paired = {n: d["by_group"] for n, d in diffs.items() if d.get("by_group")}
+    if paired:
+        out += ["", f"ΔP by group, run − `{reference}`:", "", "| model | " + " | ".join(names) + " |",
+                "|---|" + "---|" * len(names)]
+        out += [f"| {n} | " + " | ".join(_ci_text(d[g]) for g in names) + " |" for n, d in paired.items()]
+    return out + [""]
 
 
 def render_markdown(report: Mapping) -> str:
@@ -215,12 +382,15 @@ def render_markdown(report: Mapping) -> str:
             out.append("")
         if part["vs_reference"]:
             out += [f"Paired difference to `{report['reference']}` (run − reference):", "",
-                    "| model | ΔP block 3 | ΔP block 5 | ΔP block 7 | ΔP_QM | lag-1 of daily ΔP |",
-                    "|---|---|---|---|---|---|"]
+                    "| model | ΔP block 3 | ΔP block 5 | ΔP block 7 | ΔP_QM | ΔCRPS | lag-1 of daily ΔP |",
+                    "|---|---|---|---|---|---|---|"]
             for name, c in part["vs_reference"].items():
                 out.append(f"| {name} | {_ci_text(c['P']['3'])} | {_ci_text(c['P']['5'])} | {_ci_text(c['P']['7'])} | "
-                           f"{_ci_text(c.get('P_QM'))} | {_f(c['lag1_daily_diff'])} |")
+                           f"{_ci_text(c.get('P_QM'))} | {_ci_text(c.get('crps_fair'))} | "
+                           f"{_f(c['lag1_daily_diff'])} |")
             out.append("")
+        out += _extra_sections(rows)
+        out += _group_section(rows, part["vs_reference"], report["reference"])
         out += ["Provenance:", ""] + [f"- {name}: `{r['path']}`, code `{r['deployed']}`" for name, r in rows.items()]
         out.append("")
     return "\n".join(out)

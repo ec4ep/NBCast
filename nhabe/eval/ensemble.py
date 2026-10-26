@@ -113,7 +113,8 @@ def reliability_counts(prob: np.ndarray, obs: np.ndarray, mask: np.ndarray, thre
         y = obs[lead][mask[lead]]
         for k, t in enumerate(thresholds):
             p = prob[lead, k][mask[lead]].astype(np.float64)
-            b = np.minimum((p * n_bins).astype(np.int64), n_bins - 1)
+            # + 1e-6: member fractions such as 7/10 are a hair below k/10 in float32 and would drop a bin
+            b = np.minimum(np.floor(p * n_bins + 1e-6).astype(np.int64), n_bins - 1)
             out[lead, k, :, 0] = np.bincount(b, minlength=n_bins)
             out[lead, k, :, 1] = np.bincount(b, weights=p, minlength=n_bins)
             out[lead, k, :, 2] = np.bincount(b, weights=(y >= t).astype(np.float64), minlength=n_bins)

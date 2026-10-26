@@ -138,3 +138,142 @@ def test_runs_without_full_sums_still_report_p(runs, tmp_path):
     (bare / "meta.json").write_text(json.dumps(meta))
     row = build_report(spec(runs) | {"runs": [str(runs["ref"]), str(bare)]})["splits"]["val"]["runs"]["bare"]
     assert row["P"]["estimate"] == pytest.approx(1.0) and row["P_QM"] is None
+
+
+# --- *_indep: ensemble (D-32), exceedance (D-34), spectra, speed (S8) ----------------------------------------------
+
+class Members(Scaled):
+    """Two members around the scaled truth (x 0.8 and x 1.2): an ensemble with spread."""
+
+    n_members = 2
+
+    def predict(self, x, *, event_id, seed):
+        y = super().predict(x, event_id=event_id, seed=seed)[0]
+        return np.stack([0.8 * y, 1.2 * y])
+
+
+class WithProbs(Scaled):
+    exceedance_thresholds = (5.0, 10.0, 20.0)
+
+    def predict(self, x, *, event_id, seed):
+        y = super().predict(x, event_id=event_id, seed=seed)
+        self.exceedance_probs = np.stack([(y[0] >= t) * 0.9 + 0.05 for t in self.exceedance_thresholds]).astype(
+            np.float32)
+        return y
+
+
+@pytest.fixture(scope="module")
+def indep(tmp_path_factory, root_factory):
+    tmp = tmp_path_factory.mktemp("indep")
+    root = root_factory(tmp / "data", event_ids=CASES, gain=dict(zip(CASES, GAIN, strict=True)))
+    reader = EventReader(root, mask_cfg=MaskConfig(region_side=64))
+    out = {}
+    for name, f in (("ref", Scaled(reader, "ref", 0.4, True)), ("ens", Members(reader, "ens", 1.0)),
+                    ("exc", WithProbs(reader, "exc", 1.0))):
+        out[name] = tmp / "runs" / "eval" / name / "val_indep"
+        evaluate(f, reader, list(CASES), "val_indep", out[name], provenance=PROV, deployed="t", writable_roots=[tmp])
+    (out["ens"].parent / "speed.json").write_text(json.dumps(
+        {"model": "ens", "device": "cuda:0", "n_params": 12_345_678, "vram_peak_gb": 3.21, "n_members": 2,
+         "s_per_forecast_median": 1.5, "s_per_member_median": 0.75}))
+    return out
+
+
+def indep_spec(indep) -> dict:
+    return {"name": "I", "reference": "ref", "runs": [str(indep[n]) for n in ("ref", "ens", "exc")], "reps": REPS}
+
+
+def test_ensemble_numbers_with_ci(indep):
+    rows = build_report(indep_spec(indep))["splits"]["val_indep"]["runs"]
+    ens = rows["ens"]["ensemble"]
+    assert ens["crps_fair"]["low"] <= ens["crps_fair"]["estimate"] <= ens["crps_fair"]["high"]
+    assert ens["spread_skill"] is not None and abs(sum(ens["rank_hist"]) - 1) < 1e-9
+    assert rows["ref"]["ensemble"]["crps_fair"]["estimate"] > 0 and "rank_hist" not in rows["ref"]["ensemble"]
+
+
+def test_crps_is_paired_between_ensemble_and_deterministic(indep):
+    diff = build_report(indep_spec(indep))["splits"]["val_indep"]["vs_reference"]["ens"]["crps_fair"]
+    assert diff["estimate"] < 0 and diff["high"] < 0  # the near-truth ensemble beats the 0.4x reference
+
+
+def test_exceedance_spectra_and_speed_are_reported(indep):
+    rep = build_report(indep_spec(indep))
+    rows = rep["splits"]["val_indep"]["runs"]
+    assert set(rows["exc"]["brier"]) == {"5", "10", "20"} and rows["exc"]["brier"]["10"] < 0.1
+    assert rows["ref"].get("brier") is None and set(rows["ens"]["brier"]) == {"5", "10", "20"}  # member fractions
+    assert set(rows["ens"]["rapsd_ratio"]) == {str(lead) for lead in (3, 6, 12, 18)}
+    assert rows["ens"]["speed"]["n_params"] == 12_345_678 and rows["ref"]["speed"] is None
+    md = render_markdown(rep)
+    for heading in ("Ensemble (D-32)", "Exceedance probabilities (D-34)", "Spectra", "Speed"):
+        assert heading in md
+
+
+# --- groups (life-cycle stages, D-39) ------------------------------------------------------------------------------
+
+STAGE = {c: ("initiation", "growth", "decay", "steady")[i % 4] for i, c in enumerate(CASES)}
+
+
+@pytest.fixture(scope="module")
+def grouped(tmp_path_factory, root_factory):
+    tmp = tmp_path_factory.mktemp("grouped")
+    root = root_factory(tmp / "data", event_ids=CASES, gain=dict(zip(CASES, GAIN, strict=True)))
+    reader = EventReader(root, mask_cfg=MaskConfig(region_side=64))
+    out = {}
+    for name, scale, jitter in (("ref", 0.4, True), ("good", 1.0, False)):
+        out[name] = tmp / "runs" / "eval" / name / "val"
+        evaluate(Scaled(reader, name, scale, jitter), reader, list(CASES), "val", out[name], provenance=PROV,
+                 deployed="t", writable_roots=[tmp], groups=STAGE)
+    return out
+
+
+def grouped_spec(g) -> dict:
+    return {"name": "G", "reference": "ref", "runs": [str(g["ref"]), str(g["good"])], "reps": REPS,
+            "combine": {"initiation+growth": ["initiation", "growth"]}, "exploratory": ["initiation"]}
+
+
+def test_group_scores_and_the_combined_group(grouped):
+    from nhabe.eval.contingency import primary_endpoint
+
+    rep = build_report(grouped_spec(grouped))
+    ref = rep["splits"]["val"]["runs"]["ref"]["by_group"]
+    by = np.load(grouped["ref"] / "daily_counts_by_group.npz")
+    assert ref["decay"]["P"]["estimate"] == pytest.approx(primary_endpoint(by["decay"].sum(axis=0)))
+    both = by["initiation"].sum(axis=0) + by["growth"].sum(axis=0)
+    assert ref["initiation+growth"]["P"]["estimate"] == pytest.approx(primary_endpoint(both))
+    assert ref["initiation+growth"]["n_cases"] == ref["initiation"]["n_cases"] + ref["growth"]["n_cases"]
+    assert ref["initiation"]["exploratory"] and not ref["growth"]["exploratory"]
+    diff = rep["splits"]["val"]["vs_reference"]["good"]["by_group"]["initiation+growth"]
+    assert diff["estimate"] > 0
+    assert "By group" in render_markdown(rep) and "exploratory" in render_markdown(rep)
+
+
+def test_groups_are_paired_only_with_the_same_assignment(grouped, tmp_path):
+    other = tmp_path / "other" / "val"
+    shutil.copytree(grouped["good"], other)
+    meta = json.loads((other / "meta.json").read_text()) | {"groups": "different", "model": "other"}
+    (other / "meta.json").write_text(json.dumps(meta))
+    with pytest.raises(ProvenanceError):
+        build_report(grouped_spec(grouped) | {"runs": [str(grouped["ref"]), str(other)]})
+
+
+# --- test-split P_QM: the map comes from the same model's full val run (D-30) --------------------------------------
+
+def test_test_split_qm_map_needs_the_matching_full_val_run(tmp_path_factory, root_factory):
+    tmp = tmp_path_factory.mktemp("frozen")
+    val_cases, test_cases = CASES[:6], ("202304051200", "202305051200", "202306051200")
+    root = root_factory(tmp / "data", event_ids=val_cases + test_cases)
+    reader = EventReader(root, mask_cfg=MaskConfig(region_side=64))
+    base = tmp / "runs" / "eval" / "ref"
+    prov = PROV | {"model_id": "m1", "limit": None}
+    f = Scaled(reader, "ref", 0.4)
+    evaluate(f, reader, list(val_cases), "val", base / "val", provenance=prov, deployed="t", writable_roots=[tmp])
+    evaluate(f, reader, list(test_cases), "test", base / "test", provenance=prov, deployed="v1", frozen=True,
+             writable_roots=[tmp], test_log=tmp / "test_access.log")
+    spec = {"name": "F", "reference": "ref", "runs": [str(base / "test")], "reps": REPS}
+    row = build_report(spec)["splits"]["test"]["runs"]["ref"]
+    assert row["P_QM"] is not None and row["P_QM"]["in_sample"] is False
+    for bad in ({"limit": 50}, {"model_id": "m2"}, {"clutter": "other"}):
+        meta = json.loads((base / "val" / "meta.json").read_text())
+        (base / "val" / "meta.json").write_text(json.dumps(meta | bad))
+        with pytest.raises(ProvenanceError):
+            build_report(spec)
+        (base / "val" / "meta.json").write_text(json.dumps(meta))

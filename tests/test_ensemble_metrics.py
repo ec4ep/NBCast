@@ -129,3 +129,11 @@ def test_reliability_bins_sum():
     prob = exceedance_probability(members, thresholds=(5.0, 10.0))
     r = reliability_counts(prob, obs, mask, thresholds=(5.0, 10.0), n_bins=10)
     np.testing.assert_array_equal(r[..., 0].sum(-1), np.repeat(mask.sum((1, 2))[:, None], 2, 1))
+
+
+def test_reliability_bins_exact_member_fractions():
+    """7 of 10 members = 0.7 must land in the 0.7-0.8 bin; float32(0.7) * 10 = 6.9999999 would put it in 0.6-0.7."""
+    prob = np.full((1, 1, 2, 2), 0.7, np.float32)
+    obs = np.zeros((1, 2, 2), np.float32)
+    counts = reliability_counts(prob, obs, np.ones((1, 2, 2), bool), (1.0,))
+    assert counts[0, 0, 7, 0] == 4 and counts[0, 0, 6, 0] == 0

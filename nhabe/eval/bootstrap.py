@@ -1,4 +1,4 @@
-"""Paired moving-block bootstrap over calendar days (D-29, SPEC §5.3).
+"""Paired circular block bootstrap over calendar days (D-29, D-40, SPEC §5.3).
 
 Days inside one rain spell are correlated, so runs of `block` consecutive days are resampled instead of single
 days. Inputs are daily accumulators (days, ...) on the full calendar of a split, dry days as zero rows: counts or
@@ -9,7 +9,8 @@ reseeds the global NumPy RNG, which must neither change nor be consumed by the b
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+import datetime as dt
+from collections.abc import Callable, Mapping, Sequence
 
 import numpy as np
 
@@ -24,15 +25,16 @@ Stat = Callable[[np.ndarray], np.ndarray | float]
 
 
 def block_indices(n_days: int, block: int, reps: int, rng: np.random.Generator) -> np.ndarray:
-    """int (reps, n_days) day indices: runs of `block` days from random starts in [0, n_days - block],
-    concatenated and truncated to n_days (no wrap-around, so no run joins the last day to the first)."""
+    """int (reps, n_days) day indices: runs of `block` days from random starts in [0, n_days), wrapping from the
+    last day to the first (circular block bootstrap, Politis & Romano 1992; D-40), concatenated and truncated to
+    n_days. Without the wrap the first and last days of the calendar are drawn less often than the others."""
     if block < 1 or reps < 1:
         raise ValueError(f"need block >= 1 and reps >= 1, got block={block}, reps={reps}")
     if n_days < block:
         raise ValueError(f"{n_days} days is fewer than one block of {block}")
     n_blocks = -(-n_days // block)
-    starts = rng.integers(0, n_days - block + 1, size=(reps, n_blocks))
-    return (starts[:, :, None] + np.arange(block)).reshape(reps, -1)[:, :n_days]
+    starts = rng.integers(0, n_days, size=(reps, n_blocks))
+    return ((starts[:, :, None] + np.arange(block)) % n_days).reshape(reps, -1)[:, :n_days]
 
 
 def block_weights(n_days: int, block: int, reps: int, rng: np.random.Generator) -> np.ndarray:
@@ -99,14 +101,20 @@ def paired_bootstrap(meta_a: Mapping[str, object], meta_b: Mapping[str, object],
     return bootstrap_ci(stat_fn, daily_a, daily_b, block=block, reps=reps, seed=seed)
 
 
-def lag1_autocorrelation(daily_values: np.ndarray) -> float:
+def lag1_autocorrelation(daily_values: np.ndarray, days: Sequence[dt.date] | None = None) -> float:
     """Pearson correlation of consecutive days (t, t+1), over pairs where both are defined (a dry day has no
-    CSI); NaN when fewer than 3 pairs or no variance. Reported to show why days are resampled in blocks."""
+    CSI); NaN when fewer than 3 pairs or no variance. Reported to show why days are resampled in blocks.
+    With `days`, only pairs exactly one calendar day apart count (the val calendar jumps from the 3rd of a month
+    to the 1st of the next)."""
     x = np.asarray(daily_values, np.float64)
     if x.ndim != 1:
         raise ValueError(f"expected one value per day, got shape {x.shape}")
     a, b = x[:-1], x[1:]
     ok = np.isfinite(a) & np.isfinite(b)
+    if days is not None:
+        if len(days) != x.size:
+            raise ValueError(f"{len(days)} days for {x.size} values")
+        ok &= np.array([(d2 - d1).days == 1 for d1, d2 in zip(days[:-1], days[1:], strict=True)], bool)
     if ok.sum() < 3:
         return float("nan")
     a, b = a[ok] - a[ok].mean(), b[ok] - b[ok].mean()

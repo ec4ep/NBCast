@@ -32,7 +32,7 @@ from .ensemble import (
     spread_skill_sums,
 )
 from .protocol import THRESHOLDS
-from .provenance import cases_hash, eval_config_hash
+from .provenance import cases_hash, eval_config_hash, sha256_json
 from .qm import event_histogram, p_qm, qm_histograms
 from .spatial import (
     ACCUM_THRESHOLDS_MM,
@@ -68,9 +68,13 @@ def _full_sums(sums: DailySums, case: str, d: np.ndarray, obs: np.ndarray, mask:
     sums.add_case(case, "qm_hist", qm_histograms(d, obs, mask))
     sums.add_case(case, "qm_events", event_histogram(d, obs, mask))
     if spectra:  # power summed over cases; the report divides forecast by observed power
-        side = min(RAPSD_SIDE, *d.shape[-2:])
-        sums.add_case(case, "rapsd", np.stack([np.stack(rapsd_pair(d[lead - 1], obs[lead - 1], mask[lead - 1], side))
-                                               for lead in RAPSD_LEADS]))
+        sums.add_case(case, "rapsd", _rapsd(d, obs, mask))
+
+
+def _rapsd(field: np.ndarray, obs: np.ndarray, mask: np.ndarray) -> np.ndarray:
+    side = min(RAPSD_SIDE, *field.shape[-2:])
+    return np.stack([np.stack(rapsd_pair(field[lead - 1], obs[lead - 1], mask[lead - 1], side))
+                     for lead in RAPSD_LEADS])
 
 
 def _exceedance_sums(sums: DailySums, case: str, forecaster: Forecaster, obs: np.ndarray, mask: np.ndarray) -> None:
@@ -82,7 +86,12 @@ def _exceedance_sums(sums: DailySums, case: str, forecaster: Forecaster, obs: np
         got = getattr(probs, "shape", type(probs).__name__)
         raise ForecastContractError(f"{forecaster.name} on case {case}: exceedance_probs must be finite, in [0, 1], "
                                     f"shape {want}; got {got}")
-    p = probs.transpose(1, 0, 2, 3)  # (leads, K, H, W) as brier_sums expects
+    _probability_sums(sums, case, probs.transpose(1, 0, 2, 3), thresholds, obs, mask)
+
+
+def _probability_sums(sums: DailySums, case: str, p: np.ndarray, thresholds: tuple[float, ...], obs: np.ndarray,
+                      mask: np.ndarray) -> None:
+    """Brier and reliability sums of exceedance probabilities p (leads, K, H, W): B's head or member fractions."""
     sums.add_case(case, "exc_brier", brier_sums(p, obs, mask, thresholds))
     sums.add_case(case, "exc_reliability", reliability_counts(p, obs, mask, thresholds))
     sums.exceedance_thresholds = thresholds
@@ -105,6 +114,9 @@ def _full_summary(sums: DailySums, split: str) -> dict:
         if "rapsd" in sums.arrays:
             psd = sums.total("rapsd")
             out |= {"rapsd_leads": list(RAPSD_LEADS), "rapsd_ratio": _jsonable(psd[:, 0] / psd[:, 1])}
+        if "rapsd_member1" in sums.arrays:
+            psd = sums.total("rapsd_member1")
+            out["rapsd_member1_ratio"] = _jsonable(psd[:, 0] / psd[:, 1])
     if split.startswith("val"):  # D-30: on val the map is fitted on the scored cases themselves
         hist = sums.total("qm_hist")
         out["P_QM_in_sample"] = p_qm(hist, hist, sums.total("qm_events"), fit_split=split)
@@ -123,7 +135,8 @@ def _ensemble_sums(extras: DailySums, case: str, y: np.ndarray, obs: np.ndarray,
 
 def score_cases(forecaster: Forecaster, reader: EventReader, case_ids: Sequence[str],
                 calendar: Sequence[dt.date], extras: DailySums | None = None, log_every: int = 100, *,
-                full: DailySums | None = None, spectra: bool = False) -> DailyCounts:
+                full: DailySums | None = None, spectra: bool = False, groups: Mapping[str, str] | None = None,
+                by_group: dict[str, DailyCounts] | None = None) -> DailyCounts:
     """Contingency per day; for an ensemble also the D-32 sums in `extras`, and the SPEC §5.2 sums in `full`
     (both optional: training validation needs the counts only)."""
     daily = DailyCounts(calendar)
@@ -133,13 +146,24 @@ def score_cases(forecaster: Forecaster, reader: EventReader, case_ids: Sequence[
         y = forecaster.predict(ev.x.copy(), event_id=case, seed=case_seed(case))
         y = check_output(forecaster.name, case, y, n_members=forecaster.n_members, shape_hw=ev.x.shape[-2:])
         d = deterministic_product(y, ev.eval_mask)
-        daily.add_case(case, contingency(d, ev.y, ev.eval_mask))
+        table = contingency(d, ev.y, ev.eval_mask)
+        daily.add_case(case, table)
+        if by_group is not None:
+            by_group[groups[case]].add_case(case, table)
         if full is not None:
             _full_sums(full, case, d, ev.y, ev.eval_mask, spectra=spectra)
             if getattr(forecaster, "exceedance_probs", None) is not None:
                 _exceedance_sums(full, case, forecaster, ev.y, ev.eval_mask)
-        if extras is not None and y.shape[0] > 1:
-            _ensemble_sums(extras, case, y, ev.y, ev.eval_mask)
+            elif y.shape[0] > 1:  # SPEC §5.2: member fractions, on every split
+                _probability_sums(full, case, exceedance_probability(y, PROB_THRESHOLDS), PROB_THRESHOLDS, ev.y,
+                                  ev.eval_mask)
+            if spectra and y.shape[0] > 1:  # the PMM itself smooths: also one member's spectrum
+                full.add_case(case, "rapsd_member1", _rapsd(y[0], ev.y, ev.eval_mask))
+        if extras is not None:
+            if y.shape[0] > 1:
+                _ensemble_sums(extras, case, y, ev.y, ev.eval_mask)
+            else:  # D-32: CRPS of one member = absolute error, so ensembles and deterministic models pair on it
+                extras.add_case(case, "crps_fair", crps_sums(y, ev.y, ev.eval_mask, fair=True))
         if log_every and (i % log_every == 0 or i == len(case_ids)):
             print(f"  {forecaster.name}: {i}/{len(case_ids)} cases, {(time.monotonic() - t0) / i:.2f} s/case",
                   flush=True)
@@ -170,15 +194,19 @@ def _jsonable(a: np.ndarray | float) -> object:
 
 
 def _ensemble_summary(extras: DailySums, n_members: int) -> dict:
-    """D-32 numbers of an ensemble: fair CRPS, rank histogram, spread/skill, Brier, member-averaged CSI."""
-    crps, ss, brier = extras.total("crps_fair"), extras.total("spread_skill"), extras.total("brier")
+    """D-32 numbers of an ensemble: fair CRPS, rank histogram, spread/skill, Brier, member-averaged CSI; of a
+    deterministic model on *_indep, the CRPS alone (its absolute error)."""
+    crps = extras.total("crps_fair")
+    out: dict = {"n_members": n_members, "crps_fair": _jsonable(crps[:, 0] / crps[:, 1])}
+    if "rank_hist" not in extras.arrays:
+        return out
+    ss, brier = extras.total("spread_skill"), extras.total("brier")
     member_csi = np.stack([scores(c)["csi"] for c in extras.total("member_counts")])
     rank = extras.total("rank_hist").astype(np.float64)
     with np.errstate(invalid="ignore", divide="ignore"), warnings.catch_warnings():
         warnings.simplefilter("ignore", RuntimeWarning)  # all-NaN cells (no event at that lead/threshold)
-        return {
-            "n_members": n_members, "prob_thresholds_mm_h": list(PROB_THRESHOLDS),
-            "crps_fair": _jsonable(crps[:, 0] / crps[:, 1]),
+        return out | {
+            "prob_thresholds_mm_h": list(PROB_THRESHOLDS),
             "spread_skill": _jsonable(spread_skill_ratio(ss, n_members)),
             "rank_hist": _jsonable(rank / rank.sum(axis=1, keepdims=True)),
             "brier": _jsonable(brier[..., 0] / brier[..., 1]),
@@ -188,7 +216,13 @@ def _ensemble_summary(extras: DailySums, n_members: int) -> dict:
 
 def evaluate(forecaster: Forecaster, reader: EventReader, case_ids: Sequence[str], split: str, out_dir: Path, *,
              provenance: Mapping[str, str], deployed: str, frozen: bool = False,
-             writable_roots: Sequence[Path] | None = None, test_log: Path = TEST_ACCESS_LOG) -> dict:
+             writable_roots: Sequence[Path] | None = None, test_log: Path = TEST_ACCESS_LOG,
+             groups: Mapping[str, str] | None = None) -> dict:
+    """`groups` (case -> group, e.g. life-cycle stage, D-39) adds per-group daily counts for stratified scores."""
+    if groups is not None:
+        missing = [c for c in case_ids if c not in groups]
+        if missing:
+            raise KeyError(f"{len(missing)} cases have no group, e.g. {missing[:3]}")
     require_test_access(forecaster.name, split, frozen=frozen, deployed=deployed, log=test_log)
     out = assert_writable(out_dir, writable_roots)
     out.mkdir(parents=True, exist_ok=True)
@@ -198,12 +232,20 @@ def evaluate(forecaster: Forecaster, reader: EventReader, case_ids: Sequence[str
     indep = split.endswith("_indep")
     extras = DailySums(calendar_days(split)) if indep else None
     full = DailySums(calendar_days(split))
-    daily = score_cases(forecaster, reader, case_ids, calendar_days(split), extras, full=full, spectra=indep)
+    by_group = None if groups is None else {g: DailyCounts(calendar_days(split))
+                                            for g in sorted({groups[c] for c in case_ids})}
+    daily = score_cases(forecaster, reader, case_ids, calendar_days(split), extras, full=full, spectra=indep,
+                        groups=groups, by_group=by_group)
     total = daily.total()
     metrics = {
         "model": forecaster.name, "split": split, "n_cases": len(case_ids), "thresholds_mm_h": list(THRESHOLDS),
         "P": primary_endpoint(total), "scores": {k: _jsonable(v) for k, v in scores(total).items()},
     }
+    if by_group is not None:
+        n = {g: sum(groups[c] == g for c in case_ids) for g in by_group}
+        metrics["by_group"] = {g: {"n_cases": n[g], "P": primary_endpoint(dc.total())} for g, dc in by_group.items()}
+        np.savez_compressed(out / "daily_counts_by_group.npz", days=np.array([d.isoformat() for d in daily.days]),
+                            **{g: dc.counts for g, dc in by_group.items()})
     if full.arrays:
         metrics["full"] = _full_summary(full, split)
         full.save(out / "daily_sums.npz")
@@ -215,6 +257,9 @@ def evaluate(forecaster: Forecaster, reader: EventReader, case_ids: Sequence[str
     meta = dict(provenance) | {
         "cases": cases_hash(case_ids), "eval_config": eval_config_hash(reader.mask_cfg),
         "model": forecaster.name, "n_members": forecaster.n_members, "split": split, "frozen": frozen,
+        # cases where the adapter fell back to a zero forecast (pysteps degenerate cascade); reported, not hidden
+        "degenerate_cases": sorted(getattr(forecaster, "degenerate", None) or []),
+        "groups": None if groups is None else sha256_json({c: groups[c] for c in sorted(case_ids)}),
         "deployed": deployed, "host": platform.node(),
         "versions": {p: metadata.version(p) for p in ("numpy", "pysteps", "torch") if _installed(p)},
         "finished_utc": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),

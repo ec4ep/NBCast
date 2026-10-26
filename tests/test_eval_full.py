@@ -133,3 +133,27 @@ def test_runs_without_probabilities_have_no_exceedance_block(reader, tmp_path):
     m = evaluate(Replay(reader), reader, [CASE], "val", tmp_path / "o", provenance={}, deployed="t",
                  writable_roots=[tmp_path])
     assert "exceedance" not in m["full"]
+
+
+def test_groups_split_the_counts_without_changing_them(root_factory, tmp_path):
+    """Scores by life-cycle stage (D-39): per-group daily counts that add up to the overall counts."""
+    cases = ("202108011200", "202108021200", "202108031200")
+    root = root_factory(tmp_path / "data", event_ids=cases, gain={cases[1]: 0.5})
+    rd = EventReader(root, mask_cfg=MaskConfig(region_side=64))
+    groups = {cases[0]: "growth", cases[1]: "decay", cases[2]: "growth"}
+    m = evaluate(Replay(rd, scale=0.7), rd, list(cases), "val", tmp_path / "o", provenance={}, deployed="t",
+                 writable_roots=[tmp_path], groups=groups)
+    assert m["by_group"]["growth"]["n_cases"] == 2 and m["by_group"]["decay"]["n_cases"] == 1
+    by = np.load(tmp_path / "o" / "daily_counts_by_group.npz")
+    total = np.load(tmp_path / "o" / "daily_counts.npz")["counts"]
+    np.testing.assert_array_equal(by["growth"] + by["decay"], total)
+    meta = json.loads((tmp_path / "o" / "meta.json").read_text())
+    assert len(meta["groups"]) == 64  # sha256 of the case -> group map, checked before pairing
+
+
+def test_groups_must_cover_every_case(root_factory, tmp_path):
+    cases = ("202108011200", "202108021200")
+    rd = EventReader(root_factory(tmp_path / "data", event_ids=cases), mask_cfg=MaskConfig(region_side=64))
+    with pytest.raises(KeyError):
+        evaluate(Replay(rd), rd, list(cases), "val", tmp_path / "o", provenance={}, deployed="t",
+                 writable_roots=[tmp_path], groups={cases[0]: "growth"})

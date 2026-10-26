@@ -4,6 +4,7 @@
     python -m nhabe train configs/train/<run>.toml
     python -m nhabe report configs/report/<name>.toml          -> runs/reports/<name>/<name>.{md,json}
     python -m nhabe check-results configs/report/<name>.toml   (regenerates, diffs docs/results/<name>.*)
+    python -m nhabe freeze configs/eval/<model>_val.toml ...    -> configs/eval/test/ (D-31, F-01)
 
 An eval config holds: model, split (val, val_indep, val_events, test, test_indep, test_events), and
 optionally root, manifest, subset ("velocity": C and C-base), clutter_dir ("" = none), region_side, limit,
@@ -25,6 +26,7 @@ from nhabe.data.masks import MaskConfig, load_clutter
 from nhabe.data.reader import EventReader
 from nhabe.data.sampler import load_weights, restrict, select_days
 from nhabe.data.splits import load_split
+from nhabe.eval.freeze import freeze_config, verify_checkpoint
 from nhabe.eval.harness import evaluate
 from nhabe.eval.report import check_results, write_report
 from nhabe.forecasters.nowcastnet import NowcastNetZS
@@ -90,23 +92,48 @@ def cases_for(split: str, manifest: Path | None, root: Path, subset: str | None 
 TRAIN_TOML_EXTRAS = {"root", "val_limit"}  # train TOML keys that are not TrainConfig fields
 
 
+# eval TOML keys that say where and how to score, not which model: left out of the model's identity
+NOT_MODEL = {"split", "out", "limit", "frozen", "manifest", "subset", "groups", "root", "name", "device",
+             "clutter_dir", "region_side"}
+
+
+def _model_id(cfg: dict, forecaster) -> str:
+    """Which model scored: its eval settings plus, for a trained model, the sha256 of the checkpoint it loaded.
+    Test P_QM fits its map on the val run of the same model_id only (D-30)."""
+    ident = {k: v for k, v in cfg.items() if k not in NOT_MODEL}
+    ckpt = getattr(forecaster, "checkpoint", None)
+    if ckpt is not None:
+        ident["checkpoint_sha256"] = _sha256(Path(ckpt))
+    return hashlib.sha256(json.dumps(ident, sort_keys=True, default=str).encode()).hexdigest()
+
+
 def cmd_eval(config: Path) -> dict:
     cfg = tomlkit.parse(Path(config).read_text()).unwrap()
     model, split = cfg["model"], cfg["split"]
     root = Path(cfg.get("root", DEFAULT_ROOT)).expanduser()
     case_ids, manifest = cases_for(split, Path(cfg["manifest"]) if cfg.get("manifest") else None, root,
                                    cfg.get("subset"))
-    if cfg.get("limit"):
-        case_ids = case_ids[: int(cfg["limit"])]
+    limit = int(cfg["limit"]) if cfg.get("limit") else None
+    if limit:
+        case_ids = case_ids[:limit]
     clutter_dir = cfg.get("clutter_dir", str(REPO / "meta" / "clutter"))
     clutter = load_clutter(Path(clutter_dir)) if clutter_dir else None
     reader = EventReader(root, clutter=clutter, mask_cfg=MaskConfig(region_side=int(cfg.get("region_side", 384))))
-    provenance = {"split_manifest": _sha256(manifest),
-                  "clutter": _sha256(Path(clutter_dir) / "clutter.png") if clutter_dir else "none"}
     out = Path(cfg.get("out", Path("runs") / "eval" / model / split))
     out = out if out.is_absolute() else REPO / out
-    metrics = evaluate(MODELS[model](cfg), reader, case_ids, split, out, provenance=provenance,
-                       deployed=deployed_stamp(), frozen=bool(cfg.get("frozen", False)))
+    if limit:  # a smoke never lands where the full run lives (test P_QM fits its map on <model>/val, D-30)
+        out = out.with_name(f"{out.name}_limit{limit}")
+    forecaster = MODELS[model](cfg)
+    verify_checkpoint(cfg, getattr(forecaster, "checkpoint", None))  # a frozen model is the one that was frozen
+    provenance = {"split_manifest": _sha256(manifest),
+                  "clutter": _sha256(Path(clutter_dir) / "clutter.png") if clutter_dir else "none",
+                  "limit": limit, "subset": cfg.get("subset"), "model_id": _model_id(cfg, forecaster)}
+    groups = None
+    if cfg.get("groups"):  # case -> group, e.g. runs/lifecycle/<split>.json from nhabe.eval.lifecycle (D-39)
+        g = Path(cfg["groups"])
+        groups = json.loads((g if g.is_absolute() else REPO / g).read_text())["stages"]
+    metrics = evaluate(forecaster, reader, case_ids, split, out, provenance=provenance,
+                       deployed=deployed_stamp(), frozen=bool(cfg.get("frozen", False)), groups=groups)
     print(f"{model} on {split}: {len(case_ids)} cases, P = {metrics['P']:.4f} -> {out}")
     return metrics
 
@@ -175,6 +202,22 @@ def cmd_check_results(config: Path) -> None:
     print(f"check-results: {spec['name']} ok")
 
 
+def cmd_export_thesis(report_json: Path) -> None:
+    """F-02: CSV + PNG for the thesis from a report JSON, next to it (fetch with scripts/fetch_results.sh)."""
+    from nhabe.eval.thesis import export
+
+    out = assert_writable(Path(report_json).resolve().parent / "thesis")
+    for f in export(report_json, out):
+        print(f"wrote {f}")
+
+
+def cmd_freeze(configs: list[Path]) -> None:
+    """F-01: test configs from val configs, checkpoints pinned (D-31); review them, then commit before scoring."""
+    for c in configs:
+        for path in freeze_config(c, REPO / "configs" / "eval" / "test", repo=REPO):
+            print(f"wrote {path.relative_to(REPO)}")
+
+
 def main(argv: list[str] | None = None) -> None:
     p = argparse.ArgumentParser(prog="python -m nhabe", description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -184,9 +227,13 @@ def main(argv: list[str] | None = None) -> None:
     sub.add_parser("report", help="milestone report from run directories").add_argument("config", type=Path)
     sub.add_parser("check-results", help="regenerate a report and diff docs/results").add_argument("config",
                                                                                                    type=Path)
+    sub.add_parser("freeze", help="test configs from val configs, checkpoints pinned (D-31)").add_argument(
+        "config", type=Path, nargs="+")
+    sub.add_parser("export-thesis", help="thesis CSV + PNG from a report JSON (F-02)").add_argument(
+        "config", type=Path)
     args = p.parse_args(argv)
-    {"eval": cmd_eval, "train": cmd_train, "report": cmd_report,
-     "check-results": cmd_check_results}[args.cmd](args.config)
+    {"eval": cmd_eval, "train": cmd_train, "report": cmd_report, "check-results": cmd_check_results,
+     "freeze": cmd_freeze, "export-thesis": cmd_export_thesis}[args.cmd](args.config)
 
 
 if __name__ == "__main__":
