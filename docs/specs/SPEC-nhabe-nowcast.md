@@ -207,8 +207,9 @@ class Forecaster(Protocol):
 ```
 x (9×H×W, mm/h, NaN→0)
 ├─ E: EvolutionNetwork của NowcastNet (9 → 20 cường độ + 20×2 motion), khởi tạo từ weights MRMS
-│     → warp từng bước bằng grid_sample bilinear → x_evo (20×H×W, mm/h)
-├─ R: SimVP-v2, input [T(x), T(x_evo)] (29 kênh) → Δ (20×H×W)
+│     → warp từng bước → x_evo (20×H×W, mm/h): giá trị nearest (đúng trường evolved của NowcastNet) cả khi train
+│       lẫn khi chấm; khi train gradient đi qua bản bilinear (straight-through)
+├─ R: SimVP-v2, input [T(x_evo), T(x)] (29 kênh; T(x) cuối nên skip của decoder là khung quan sát cuối, như B0–B2) → Δ
 │     ŷ = max(T⁻¹(T(x_evo) + Δ), 0)
 └─ H: nhánh vượt ngưỡng (conv 1×1 trên đặc trưng decoder của R) → p_k, k ∈ {5, 10, 20} mm/h
 Loss (trên loss_mask) = L1 có trọng số w = min(24, 1 + y) (mm/h)
@@ -216,7 +217,7 @@ Loss (trên loss_mask) = L1 có trọng số w = min(24, 1 + y) (mm/h)
                        + λ_evo · L_evo(x_evo, y)
                        + λ_cls · Σ_k [BCE + Dice](p_k, 1[y ≥ k])
 ```
-Kích thước (lựa chọn kỹ thuật 26/10): 29 khung vào làm translator gSTA tăng từ 16,7 M lên 79,5 M tham số; một conv 1×1 chiếu 29·hid_S → 9·hid_S trước translator giữ nguyên translator của B0 (B3 = 27,1 M: SimVP 17,2 + E 8,9 + chiếu 1,1), để hàng B3 chỉ thêm prior chứ không thêm dung lượng. Train dùng activation checkpointing của encoder/decoder khi cần cho vừa VRAM; warp bilinear khi train, nearest khi chấm (đúng trường evolved của NowcastNet).
+Kích thước (lựa chọn kỹ thuật 26/10): 29 khung vào làm translator gSTA tăng từ 16,7 M lên 79,5 M tham số; một conv 1×1 chiếu 29·hid_S → 9·hid_S trước translator giữ nguyên translator của B0 (B3 = 27,1 M: SimVP 17,2 + E 8,9 + chiếu 1,1), để hàng B3 chỉ thêm prior chứ không thêm dung lượng. Train dùng activation checkpointing của encoder/decoder khi cần cho vừa VRAM. Soát code 26/10: bản trước train trên một chuỗi warp bilinear riêng (mờ hơn, đỉnh thấp hơn) mà chấm trên nearest, và đặt T(x_evo) cuối nên skip là khung prior lead 20; cả hai đã sửa trước khi B3 chạy.
 
 Trường mưa `ŷ` là output được chấm; `p_k` là sản phẩm xác suất phụ (Brier/reliability). Bảng ablation B (mỗi hàng thêm đúng một thứ so với hàng trên):
 

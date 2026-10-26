@@ -41,3 +41,10 @@ Proposed
 - B phụ thuộc code evolution của module `nowcastnet`; lỗi ở đó ảnh hưởng cả NowcastNet-FT lẫn B (test C9, C12 che chắn).
 - E học ở lưới ~2 km của MRMS, còn ta dùng 1 km; fine-tune chung trên Nhà Bè là cách thích nghi, trục D đo lợi ích của khởi tạo này.
 - Bảng ablation B có 5 hàng (B0, B1, B2, B3, B4); 3 seed chỉ cho B4 (D-27).
+
+## Bổ sung (26/10, trước mọi kết quả)
+- Translator gSTA của SimVP lớn lên theo số khung vào (29 khung: 79,5 M tham số thay vì 16,7 M). Một conv 1×1 chiếu 29·hid_S (42·hid_S với velocity) về 9·hid_S trước translator, nên B3/B4/C giữ đúng translator của B0–B2 (B3 = 27,1 M: SimVP 17,2 + E 8,9 + chiếu 1,1). Hàng B3 vì vậy chỉ thêm prior, không thêm dung lượng.
+- Batch 2 ở crop 256² (batch 4 tràn VRAM ở B0); B3/B4 dùng activation checkpointing cho encoder và decoder.
+- Kênh velocity của C (13 "khung") đặt ở ĐẦU input SimVP, vì skip của decoder lấy từ khung input cuối, phải giữ là `T(x)`/`T(x_evo)`. C khởi tạo từ model chính, trọng số mới bằng 0 (`nhabe/models/c_init.py`), nên C bắt đầu đúng bằng C-base.
+- Prior khi train dùng đúng giá trị nearest như khi chấm; gradient tới chuyển động đi qua bản bilinear (straight-through). Thứ tự khung vào của R là [T(x_evo), T(x)], để skip của decoder vẫn là khung quan sát cuối như B0–B2; hàng B3 vì vậy chỉ thêm prior.
+- Lịch lr: cosine theo tiến độ lớn hơn trong hai tiến độ, bước hoặc thời gian, để run bị trần giờ cắt vẫn anneal; trần giờ cộng dồn qua các lần resume.

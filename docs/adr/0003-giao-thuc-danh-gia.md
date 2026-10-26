@@ -45,3 +45,9 @@ Proposed (user đã duyệt nội dung ở cổng P1: D-28…D-32; chuyển Acce
 - Chi phí chấm tăng khoảng 2,4 lần so với 1.779 event (vẫn nhỏ so với train).
 - Đổi chỉ số chính, ngưỡng hay tập ca sau khi thấy kết quả là vi phạm D-15 (test ghim hằng số, C11).
 - Tiến độ từng mốc được đánh giá trên val; con số test chỉ có ở bước đóng băng (~20/11).
+
+## Bổ sung (26/10, trước mọi kết quả)
+- Bootstrap đổi sang khối vòng (D-40): điểm đầu khối chọn đều trong mọi ngày, khối vòng từ ngày cuối về ngày đầu, nên mọi ngày có cùng trọng số kỳ vọng. Moving-block thường cho ngày đầu và cuối lịch trọng số thấp (01/04 trên test: 0,22 so với 1,05).
+- Chọn checkpoint (best so với last trên toàn val): P trước, hoà thì CSI ≥ 1 mm/h trung bình lead 7–18, hoà nữa thì checkpoint muộn hơn. Lý do: B0 có P = 0 ở mọi checkpoint và luật cũ giữ checkpoint đầu tiên.
+- `P_QM` trên test chỉ fit từ run val của cùng `model_id` (cấu hình eval + sha256 checkpoint), chấm đủ ca, cùng mask và manifest; eval có `limit` không bao giờ ghi vào thư mục của run đầy đủ.
+- Đóng băng (F-01): `nhabe freeze` ghim checkpoint bằng sha256; eval đóng băng từ chối checkpoint đã đổi.
