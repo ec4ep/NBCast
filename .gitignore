@@ -1,0 +1,19 @@
+# environments and caches
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+
+# machine-local or large outputs; numbers that go into the thesis live in docs/results/ (JSON is tracked)
+/data/
+/runs/
+/logs/
+*.npz
+*.pt
+*.ckpt
+
+# regenerable intermediate (data session); only on the GPU host
+meta/clutter/stats.npz
+meta/sampler/weights.npz
