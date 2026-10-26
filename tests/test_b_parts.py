@@ -59,8 +59,9 @@ def test_random_init_for_axis_d():
 def test_residual_input_and_compose():
     x, x_evo = x_batch(1), torch.rand(1, 20, S, S) * 10 - 1  # the prior can dip below 0
     inp = residual_input(x, x_evo)
-    assert inp.shape == (1, 29, 1, S, S) and torch.equal(inp[:, :9, 0], T(x))
-    assert torch.equal(inp[:, 9:, 0], T(x_evo.clamp(min=0)))
+    assert inp.shape == (1, 29, 1, S, S) and torch.equal(inp[:, 20:, 0], T(x))  # observations last: the skip
+    assert torch.equal(inp[:, :20, 0], T(x_evo.clamp(min=0)))
+    assert torch.equal(inp[:, -1, 0], T(x[:, -1]))
     assert torch.allclose(compose(x_evo, torch.zeros_like(x_evo)), x_evo.clamp(min=0), atol=1e-5)
     assert (compose(x_evo, torch.full_like(x_evo, -10.0)) >= 0).all()
 
@@ -110,3 +111,18 @@ def test_freshly_built_prior_already_has_frozen_norms():
     with torch.no_grad():
         prior(x_batch())
     assert all(torch.equal(v, dict(prior.net.named_buffers())[k]) for k, v in buffers.items())
+
+
+
+@pytest.mark.gpu
+def test_prior_value_is_the_same_in_train_and_eval():
+    """Straight-through: training sees the nearest field that is scored; only the gradient is bilinear."""
+    prior = EvolutionPrior()
+    x = x_batch()
+    with torch.no_grad():
+        v_eval = prior.eval()(x)["x_evo"]
+        v_train = prior.train()(x)["x_evo"]
+    assert torch.allclose(v_train, v_eval, atol=1e-5)
+    out = prior.train()(x)
+    out["x_evo"].sum().backward()
+    assert any(p.grad is not None and p.grad.abs().sum() > 0 for p in prior.net.parameters())

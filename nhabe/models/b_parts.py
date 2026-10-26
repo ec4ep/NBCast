@@ -2,10 +2,13 @@
 
 B3, physics prior + residual:
     E = NowcastNet EvolutionNetwork (from the MRMS weights, or random for the axis-D "from scratch" row)
-    x_evo = 20 evolution steps from the last frame: bilinear warp + intensity while training (differentiable in
-            motion and intensity, detached between steps as in the paper), nearest + intensity in eval mode (the
-            NowcastNet evolved field exactly)
-    R = SimVP-v2 on residual_input(x, x_evo) = [T(x) 9, T(x_evo) 20] -> Δ;  ŷ = compose(x_evo, Δ)
+    x_evo = 20 evolution steps from the last frame, nearest warp + intensity (the NowcastNet evolved field
+            exactly) in train() and eval() alike. While training its gradient is straight-through the bilinear
+            advection (value nearest, gradient bilinear), so the motion learns from every loss without the
+            residual network ever seeing a different (blurred) prior in training than in scoring.
+    R = SimVP-v2 on residual_input(x, x_evo) = [T(x_evo) 20, T(x) 9] -> Δ;  ŷ = compose(x_evo, Δ)
+        The observed frames come LAST: SimVP's full-resolution skip is the last input frame, which stays the last
+        observation as in B0-B2, so B3 differs from B2 by the prior alone.
     loss += λ_evo · prior_loss(...)  (J_evo of nhabe.models.evolution, on the same loss mask)
 B4, exceedance branch:
     ExceedanceHead: a 1×1 conv shared by all leads on SimVP's last decoder features -> P(y ≥ k), k = 5/10/20 mm/h
@@ -28,7 +31,7 @@ from torch import nn
 from nhabe.data.codec import T, T_inv
 from nhabe.forecasters.nowcastnet import WEIGHTS
 
-from .evolution import evolution_loss, evolve, warp
+from .evolution import evolution_loss, evolve
 
 CAP = 128.0
 THRESHOLDS = (5.0, 10.0, 20.0)
@@ -67,16 +70,9 @@ class EvolutionPrior(nn.Module):
         motion = motion.reshape(b, 20, 2, h, w).float()
         last = x[:, -1:].float()
         evolved = evolve(last, motion, intensity, detach=self.detach)  # for J_evo; "nearest" = NowcastNet's field
-        if self.training:
-            z, steps = last, []
-            for t in range(20):
-                z = warp(z, motion[:, t], "bilinear", "border") + intensity[:, t]
-                steps.append(z)
-                if self.detach:
-                    z = z.detach()
-            x_evo = torch.cat(steps, 1)
-        else:
-            x_evo = evolved["nearest"]
+        x_evo = evolved["nearest"]
+        if self.training:  # straight-through: the value stays nearest, the motion gradient comes from bilinear
+            x_evo = x_evo + (evolved["bilinear"] - evolved["bilinear"].detach())
         return {"x_evo": x_evo, "evolved": evolved, "motion": motion}
 
 
@@ -87,8 +83,9 @@ def prior_loss(y: torch.Tensor, prior_out: dict[str, torch.Tensor], mask: torch.
 
 
 def residual_input(x: torch.Tensor, x_evo: torch.Tensor) -> torch.Tensor:
-    """-> (B, 29, 1, H, W): [T(x) 9 frames, T(x_evo) 20 frames] as 29 one-channel frames for SimVP(t_in=29)."""
-    return torch.cat((T(x.clamp(min=0)), T(x_evo.clamp(min=0))), 1)[:, :, None]
+    """-> (B, 29, 1, H, W): [T(x_evo) 20 frames, T(x) 9 frames] as 29 one-channel frames for SimVP(t_in=29); the last
+    observation is the last frame, i.e. SimVP's decoder skip, as in B0-B2 (velocity frames go first, ModelB)."""
+    return torch.cat((T(x_evo.clamp(min=0)), T(x.clamp(min=0))), 1)[:, :, None]
 
 
 def compose(x_evo: torch.Tensor, delta: torch.Tensor) -> torch.Tensor:
