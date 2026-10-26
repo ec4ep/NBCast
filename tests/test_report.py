@@ -277,3 +277,14 @@ def test_test_split_qm_map_needs_the_matching_full_val_run(tmp_path_factory, roo
         with pytest.raises(ProvenanceError):
             build_report(spec)
         (base / "val" / "meta.json").write_text(json.dumps(meta))
+
+
+def test_explicit_pairs_for_ablation_steps(runs):
+    """Ablation rows are compared with the row above (B1 vs B0, B2 vs B1, ...), not all with one reference."""
+    rep = build_report(spec(runs) | {"pairs": [["good", "same"], ["same", "ref"]]})
+    pairs = rep["splits"]["val"]["pairs"]
+    assert set(pairs) == {"good - same", "same - ref"}
+    assert pairs["same - ref"]["P"]["5"]["estimate"] == 0.0 and pairs["good - same"]["P"]["5"]["estimate"] > 0
+    assert "Ablation steps" in render_markdown(rep)
+    with pytest.raises(KeyError):
+        build_report(spec(runs) | {"pairs": [["good", "missing"]]})

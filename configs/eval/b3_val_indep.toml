@@ -1,0 +1,7 @@
+# B3 (configs/train/b3.toml = the copy of b3_on_<winner of B1 vs B2>.toml), checkpoint chosen on
+# all val, full metrics. M2.
+model = "model_b"
+split = "val_indep"
+train_config = "configs/train/b3.toml"
+ckpt = "selected"
+out = "runs/eval/b3/val_indep"

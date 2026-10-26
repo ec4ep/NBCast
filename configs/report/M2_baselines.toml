@@ -1,0 +1,12 @@
+# M2 criterion (TASKS M2-07, SPEC S4): B (= B4, seed 1) against the baselines on val. The reference is the stronger of
+# LK and S-PROG on val P (M0-11 grid); fill in the winning configs when the grid is done.
+name = "M2_baselines"
+title = "M2 — B against the baselines on val"
+reference = "sprog_FILL_ME"  # e.g. sprog_c8_ar2; the S-PROG or LK config that wins M0-11 on val P
+runs = [
+  "runs/eval/persistence/val",
+  # "runs/eval/lk_FILL_ME/val",
+  # "runs/eval/sprog_FILL_ME/val",
+  "runs/eval/nowcastnet_zs/val",
+  "runs/eval/b4/val",
+]

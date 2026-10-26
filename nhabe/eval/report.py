@@ -265,6 +265,13 @@ def build_report(spec: Mapping, root: Path | None = None) -> dict:
             part["vs_reference"] = {r.model: compare(r, ref, reps, seed)
                                     | {"by_group": _compare_groups(r, ref, spec, reps, seed)}
                                     for r in group if r is not ref}
+        by_name = {r.model: r for r in group}
+        part["pairs"] = {}
+        for a, b in spec.get("pairs", []):  # ablation steps: each row against the row it adds to
+            if a not in by_name or b not in by_name:
+                raise KeyError(f"split {split}: pair {a} - {b} names a run that is not in the report")
+            part["pairs"][f"{a} - {b}"] = compare(by_name[a], by_name[b], reps, seed) \
+                | {"by_group": _compare_groups(by_name[a], by_name[b], spec, reps, seed)}
         report["splits"][split] = part
     return report
 
@@ -388,6 +395,12 @@ def render_markdown(report: Mapping) -> str:
                 out.append(f"| {name} | {_ci_text(c['P']['3'])} | {_ci_text(c['P']['5'])} | {_ci_text(c['P']['7'])} | "
                            f"{_ci_text(c.get('P_QM'))} | {_ci_text(c.get('crps_fair'))} | "
                            f"{_f(c['lag1_daily_diff'])} |")
+            out.append("")
+        if part.get("pairs"):
+            out += ["Ablation steps (paired, run − the row it adds to):", "",
+                    "| pair | ΔP block 5 | ΔP_QM | ΔCRPS |", "|---|---|---|---|"]
+            out += [f"| {name} | {_ci_text(c['P']['5'])} | {_ci_text(c.get('P_QM'))} | {_ci_text(c.get('crps_fair'))} |"
+                    for name, c in part["pairs"].items()]
             out.append("")
         out += _extra_sections(rows)
         out += _group_section(rows, part["vs_reference"], report["reference"])
