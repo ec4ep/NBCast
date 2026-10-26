@@ -1,5 +1,8 @@
 # B2 = B1 + pcpsd x PCPSD (M2-03, ADR-0004): SDIR's code version without its curriculum (nhabe/models/losses.py).
-# 0.01 = SDIR's final weight eta (its phi(s) = eta (s/W)^2 reaches eta at full resolution); first of <= 4 configs.
+# Weight 0.001 (first of <= 4 configs, ADR-0004), not SDIR's eta = 0.01: measured on 12 real 128² crops (26/10),
+# |grad(0.01 PCPSD)| / |grad(weighted L1)| is 0.02 at initialisation but 5.3 (median; p90 27) with B0's trained,
+# blurry forecasts, i.e. PCPSD would drive B2. At 0.001 the ratio is ~0.5 for B0-like blur, less for sharper
+# forecasts. Re-measure on a B1 checkpoint before B2 starts; change here if the ratio is far from 0.1-1.
 # Everything else as B1, so the B1 -> B2 row changes the spectral term only.
 # Smoke 26/10: batch 4 ran out of memory at crop 256²; batch 2 peaks at 9.6 GB, 0.44 s/iter with the CPU
 # contended. Validation ~1.2 s/case: val_indep (353) ~7 min, the final best-vs-last on all val ~2.2 h.
@@ -19,7 +22,7 @@ seed = 0
 
 [model_args]
 loss = "wl1"
-pcpsd = 0.01
+pcpsd = 0.001  # measured 26/10, see the b2.toml header
 hid_s = 64
 hid_t = 256
 n_s = 4

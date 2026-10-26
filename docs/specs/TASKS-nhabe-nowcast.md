@@ -194,6 +194,7 @@ Mỗi tiêu chí "xong khi" ở trên phải có test có thể **trượt** khi
 
 #### M2-02 · Run B1 · H — **GPU:** 12 giờ · **Phụ thuộc:** M1-03, M2-01
 #### M2-03 · Run B2 (B1 + PCPSD); chọn B1 hay B2 theo `P` val · H — **GPU:** 12 giờ · **Phụ thuộc:** M2-02
+- **Ghi chú 26/10:** hệ số PCPSD 0,001 (cấu hình 1/4), không phải 0,01 của SDIR: đo trên crop thật, với dự báo mờ cỡ B0 gradient của 0,01·PCPSD gấp 5,3 lần (trung vị) gradient của L1. Đo lại trên checkpoint giữa chừng của B1 trước khi B2 chạy.
 
 #### M2-04 · B3: prior evolution + phần dư · D (thành phần `nhabe/models/b_parts.py`, giao 26/10) + H (nối vào ModelB, run) · M · ◐ code xong 26/10 (ModelB `prior`, chiếu 1×1 29→9 khung giữ translator của B0: 27,1 M tham số; checkpointing); smoke `b3_smoke` trong hàng đợi; run chờ chọn B1/B2
 - **Làm:** E = `EvolutionNetwork` (khởi tạo MRMS), `ŷ = max(T⁻¹(T(x_evo) + Δ), 0)`, `λ_evo·J_evo`.

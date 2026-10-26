@@ -29,7 +29,7 @@ Từ 9 khung mưa quá khứ (80 phút, mỗi khung 10 phút, lưới 512 × 512
 
 **Hàm mất mát** (chỉ trên `loss_mask`):
 - **L1 có trọng số:** `Σ w(y)·|ŷ − y|`, với `w(y) = min(24, 1 + y)` (mm/h). Trọng số lấy từ truth, không từ dự báo, nên mưa to được ưu tiên mà model không thể "tự giảm trọng số" cho mình.
-- **PCPSD** (SDIR, arXiv 2606.02661 [kiểm tác giả và năm]): khoảng cách log-phổ bán kính có trọng số, cộng thêm với hệ số λ_spec = 0,01. Dùng bản trong code của SDIR, bỏ phần curriculum; phổ tính sau khi nhân mask, bỏ mẫu mà truth khô hoàn toàn.
+- **PCPSD** (SDIR, arXiv 2606.02661 [kiểm tác giả và năm]): khoảng cách log-phổ bán kính có trọng số, cộng thêm với hệ số λ_spec = 0,001 (không phải 0,01 như SDIR: đo trên dữ liệu thật, với dự báo đã mờ gradient của 0,01·PCPSD gấp ~5 lần gradient của L1, tức PCPSD sẽ lấn át). Dùng bản trong code của SDIR, bỏ phần curriculum; phổ tính sau khi nhân mask, bỏ mẫu mà truth khô hoàn toàn.
 - **`λ_evo · J_evo`** (λ_evo = 0,1): giữ cho E vẫn là một prior chuyển động hợp lý.
 - **`λ_cls · (BCE + Dice)`** cho nhánh vượt ngưỡng (λ_cls = 0,1).
 
