@@ -1,0 +1,39 @@
+[project]
+name = "nhabe"
+version = "0.0.0"
+description = "Short-term rainfall forecasting from the Nha Be radar (master's thesis)"
+requires-python = ">=3.10,<3.11"
+# pinned to the GPU host .venv (~/nowcastnet-rewritten/.venv), which runs every experiment
+dependencies = [
+    "numpy==2.2.6",
+    "opencv-python-headless>=4.12,<4.13",
+    "scipy==1.15.3",
+    "torch==2.8.*",
+    "pysteps==1.18.0",
+    "tomlkit",
+]
+
+[dependency-groups]
+dev = ["pytest", "pytest-cov", "ruff"]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["nhabe*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["gpu: needs the GPU host (real data under ~/nowcastnet-rewritten/data/nhabe or CUDA)"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "N"]
+
+[tool.ruff.lint.flake8-bugbear]
+# frozen dataclasses: safe as default arguments
+extend-immutable-calls = ["nhabe.data.masks.MaskConfig", "nhabe.data.sampler.SamplerConfig"]

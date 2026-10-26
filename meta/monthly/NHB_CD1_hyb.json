@@ -1,0 +1,331 @@
+{
+ "stream": "NHB_CD1_hyb",
+ "rainy_cov20": 0.01,
+ "flags": {
+  "rule": "cov35/cov20 < 0.5 x median of the same calendar month in other years",
+  "months": {
+   "2021-11": 0.242,
+   "2022-05": 0.388
+  }
+ },
+ "note": "report only; 2023-04..06 are test months, statistics only",
+ "months": {
+  "2020-07": {
+   "frames": 4392,
+   "rainy_frames": 2893,
+   "rainy_frac": 0.6587,
+   "max_dbz_p50": 55.0,
+   "max_dbz_p90": 55.0,
+   "max_dbz_p99": 55.0,
+   "cov35_over_cov20_median": 0.1507,
+   "mean_rain_median": 0.178,
+   "cov35_ratio_vs_same_month": 1.435
+  },
+  "2021-01": {
+   "frames": 42,
+   "rainy_frames": 0,
+   "rainy_frac": 0.0
+  },
+  "2021-02": {
+   "frames": 3809,
+   "rainy_frames": 102,
+   "rainy_frac": 0.0268,
+   "max_dbz_p50": 50.8,
+   "max_dbz_p90": 55.0,
+   "max_dbz_p99": 55.0,
+   "cov35_over_cov20_median": 0.1343,
+   "mean_rain_median": 0.0513,
+   "cov35_ratio_vs_same_month": 0.866
+  },
+  "2021-03": {
+   "frames": 4414,
+   "rainy_frames": 132,
+   "rainy_frac": 0.0299,
+   "max_dbz_p50": 54.0,
+   "max_dbz_p90": 55.0,
+   "max_dbz_p99": 55.0,
+   "cov35_over_cov20_median": 0.1883,
+   "mean_rain_median": 0.0732,
+   "cov35_ratio_vs_same_month": 1.258
+  },
+  "2021-04": {
+   "frames": 4302,
+   "rainy_frames": 1902,
+   "rainy_frac": 0.4421,
+   "max_dbz_p50": 55.0,
+   "max_dbz_p90": 55.0,
+   "max_dbz_p99": 55.0,
+   "cov35_over_cov20_median": 0.2037,
+   "mean_rain_median": 0.1197,
+   "cov35_ratio_vs_same_month": 1.202
+  },
+  "2021-05": {
+   "frames": 4305,
+   "rainy_frames": 2450,
+   "rainy_frac": 0.5691,
+   "max_dbz_p50": 55.0,
+   "max_dbz_p90": 55.0,
+   "max_dbz_p99": 55.0,
+   "cov35_over_cov20_median": 0.1349,
+   "mean_rain_median": 0.1337,
+   "cov35_ratio_vs_same_month": 1.163
+  },
+  "2021-06": {
+   "frames": 4231,
+   "rainy_frames": 2022,
+   "rainy_frac": 0.4779,
+   "max_dbz_p50": 55.0,
+   "max_dbz_p90": 55.0,
+   "max_dbz_p99": 55.0,
+   "cov35_over_cov20_median": 0.1357,
+   "mean_rain_median": 0.1379,
+   "cov35_ratio_vs_same_month": 0.913
+  },
+  "2021-07": {
+   "frames": 4449,
+   "rainy_frames": 2944,
+   "rainy_frac": 0.6617,
+   "max_dbz_p50": 54.0,
+   "max_dbz_p90": 55.0,
+   "max_dbz_p99": 55.0,
+   "cov35_over_cov20_median": 0.105,
+   "mean_rain_median": 0.1348,
+   "cov35_ratio_vs_same_month": 0.697
+  },
+  "2021-08": {
+   "frames": 4448,
+   "rainy_frames": 2868,
+   "rainy_frac": 0.6448,
+   "max_dbz_p50": 55.0,
+   "max_dbz_p90": 55.0,
+   "max_dbz_p99": 55.0,
+   "cov35_over_cov20_median": 0.1319,
+   "mean_rain_median": 0.1387,
+   "cov35_ratio_vs_same_month": 1.119
+  },
+  "2021-09": {
+   "frames": 4304,
+   "rainy_frames": 3375,
+   "rainy_frac": 0.7842,
+   "max_dbz_p50": 54.0,
+   "max_dbz_p90": 55.0,
+   "max_dbz_p99": 55.0,
+   "cov35_over_cov20_median": 0.1082,
+   "mean_rain_median": 0.1473,
+   "cov35_ratio_vs_same_month": 0.953
+  },
+  "2021-10": {
+   "frames": 4411,
+   "rainy_frames": 3204,
+   "rainy_frac": 0.7264,
+   "max_dbz_p50": 52.5,
+   "max_dbz_p90": 55.0,
+   "max_dbz_p99": 55.0,
+   "cov35_over_cov20_median": 0.0919,
+   "mean_rain_median": 0.1355,
+   "cov35_ratio_vs_same_month": 0.604
+  },
+  "2021-11": {
+   "frames": 4251,
+   "rainy_frames": 1520,
+   "rainy_frac": 0.3576,
+   "max_dbz_p50": 46.0,
+   "max_dbz_p90": 50.5,
+   "max_dbz_p99": 53.5,
+   "cov35_over_cov20_median": 0.0324,
+   "mean_rain_median": 0.0586,
+   "cov35_ratio_vs_same_month": 0.242
+  },
+  "2021-12": {
+   "frames": 4438,
+   "rainy_frames": 204,
+   "rainy_frac": 0.046,
+   "max_dbz_p50": 44.2,
+   "max_dbz_p90": 51.0,
+   "max_dbz_p99": 53.0,
+   "cov35_over_cov20_median": 0.0583,
+   "mean_rain_median": 0.0408,
+   "cov35_ratio_vs_same_month": 0.675
+  },
+  "2022-01": {
+   "frames": 4314,
+   "rainy_frames": 0,
+   "rainy_frac": 0.0
+  },
+  "2022-02": {
+   "frames": 4032,
+   "rainy_frames": 233,
+   "rainy_frac": 0.0578,
+   "max_dbz_p50": 49.0,
+   "max_dbz_p90": 52.5,
+   "max_dbz_p99": 55.0,
+   "cov35_over_cov20_median": 0.1594,
+   "mean_rain_median": 0.0472,
+   "cov35_ratio_vs_same_month": 1.119
+  },
+  "2022-03": {
+   "frames": 4432,
+   "rainy_frames": 774,
+   "rainy_frac": 0.1746,
+   "max_dbz_p50": 49.5,
+   "max_dbz_p90": 53.0,
+   "max_dbz_p99": 55.0,
+   "cov35_over_cov20_median": 0.1018,
+   "mean_rain_median": 0.068,
+   "cov35_ratio_vs_same_month": 0.528
+  },
+  "2022-04": {
+   "frames": 4311,
+   "rainy_frames": 753,
+   "rainy_frac": 0.1747,
+   "max_dbz_p50": 49.5,
+   "max_dbz_p90": 52.5,
+   "max_dbz_p99": 55.0,
+   "cov35_over_cov20_median": 0.1135,
+   "mean_rain_median": 0.0602,
+   "cov35_ratio_vs_same_month": 0.529
+  },
+  "2022-05": {
+   "frames": 4338,
+   "rainy_frames": 2231,
+   "rainy_frac": 0.5143,
+   "max_dbz_p50": 47.5,
+   "max_dbz_p90": 51.5,
+   "max_dbz_p99": 54.5,
+   "cov35_over_cov20_median": 0.0596,
+   "mean_rain_median": 0.0623,
+   "cov35_ratio_vs_same_month": 0.388
+  },
+  "2022-06": {
+   "frames": 4244,
+   "rainy_frames": 2131,
+   "rainy_frac": 0.5021,
+   "max_dbz_p50": 55.0,
+   "max_dbz_p90": 55.0,
+   "max_dbz_p99": 55.0,
+   "cov35_over_cov20_median": 0.1673,
+   "mean_rain_median": 0.13,
+   "cov35_ratio_vs_same_month": 1.26
+  },
+  "2022-08": {
+   "frames": 4424,
+   "rainy_frames": 3028,
+   "rainy_frac": 0.6844,
+   "max_dbz_p50": 55.0,
+   "max_dbz_p90": 55.0,
+   "max_dbz_p99": 55.0,
+   "cov35_over_cov20_median": 0.1179,
+   "mean_rain_median": 0.1696,
+   "cov35_ratio_vs_same_month": 0.894
+  },
+  "2022-09": {
+   "frames": 4269,
+   "rainy_frames": 3211,
+   "rainy_frac": 0.7522,
+   "max_dbz_p50": 55.0,
+   "max_dbz_p90": 55.0,
+   "max_dbz_p99": 55.0,
+   "cov35_over_cov20_median": 0.1135,
+   "mean_rain_median": 0.184,
+   "cov35_ratio_vs_same_month": 1.049
+  },
+  "2022-10": {
+   "frames": 4463,
+   "rainy_frames": 3233,
+   "rainy_frac": 0.7244,
+   "max_dbz_p50": 55.0,
+   "max_dbz_p90": 55.0,
+   "max_dbz_p99": 55.0,
+   "cov35_over_cov20_median": 0.1522,
+   "mean_rain_median": 0.1897,
+   "cov35_ratio_vs_same_month": 1.656
+  },
+  "2022-11": {
+   "frames": 4307,
+   "rainy_frames": 2747,
+   "rainy_frac": 0.6378,
+   "max_dbz_p50": 54.5,
+   "max_dbz_p90": 55.0,
+   "max_dbz_p99": 55.0,
+   "cov35_over_cov20_median": 0.1339,
+   "mean_rain_median": 0.1372,
+   "cov35_ratio_vs_same_month": 4.133
+  },
+  "2022-12": {
+   "frames": 4452,
+   "rainy_frames": 1027,
+   "rainy_frac": 0.2307,
+   "max_dbz_p50": 52.0,
+   "max_dbz_p90": 55.0,
+   "max_dbz_p99": 55.0,
+   "cov35_over_cov20_median": 0.0864,
+   "mean_rain_median": 0.1086,
+   "cov35_ratio_vs_same_month": 1.482
+  },
+  "2023-01": {
+   "frames": 4452,
+   "rainy_frames": 969,
+   "rainy_frac": 0.2177,
+   "max_dbz_p50": 49.5,
+   "max_dbz_p90": 55.0,
+   "max_dbz_p99": 55.0,
+   "cov35_over_cov20_median": 0.0255,
+   "mean_rain_median": 0.0692
+  },
+  "2023-02": {
+   "frames": 4022,
+   "rainy_frames": 183,
+   "rainy_frac": 0.0455,
+   "max_dbz_p50": 53.5,
+   "max_dbz_p90": 55.0,
+   "max_dbz_p99": 55.0,
+   "cov35_over_cov20_median": 0.1507,
+   "mean_rain_median": 0.0706,
+   "cov35_ratio_vs_same_month": 1.026
+  },
+  "2023-03": {
+   "frames": 4456,
+   "rainy_frames": 78,
+   "rainy_frac": 0.0175,
+   "max_dbz_p50": 55.0,
+   "max_dbz_p90": 55.0,
+   "max_dbz_p99": 55.0,
+   "cov35_over_cov20_median": 0.1976,
+   "mean_rain_median": 0.0983,
+   "cov35_ratio_vs_same_month": 1.362
+  },
+  "2023-04": {
+   "frames": 4314,
+   "rainy_frames": 687,
+   "rainy_frac": 0.1592,
+   "max_dbz_p50": 55.0,
+   "max_dbz_p90": 55.0,
+   "max_dbz_p99": 55.0,
+   "cov35_over_cov20_median": 0.2255,
+   "mean_rain_median": 0.1164,
+   "cov35_ratio_vs_same_month": 1.422
+  },
+  "2023-05": {
+   "frames": 4464,
+   "rainy_frames": 2576,
+   "rainy_frac": 0.5771,
+   "max_dbz_p50": 55.0,
+   "max_dbz_p90": 55.0,
+   "max_dbz_p99": 55.0,
+   "cov35_over_cov20_median": 0.1723,
+   "mean_rain_median": 0.1614,
+   "cov35_ratio_vs_same_month": 1.772
+  },
+  "2023-06": {
+   "frames": 4109,
+   "rainy_frames": 2873,
+   "rainy_frac": 0.6992,
+   "max_dbz_p50": 55.0,
+   "max_dbz_p90": 55.0,
+   "max_dbz_p99": 55.0,
+   "cov35_over_cov20_median": 0.1298,
+   "mean_rain_median": 0.1747,
+   "cov35_ratio_vs_same_month": 0.857
+  }
+ }
+}

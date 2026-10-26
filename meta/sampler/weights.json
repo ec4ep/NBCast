@@ -1,0 +1,14 @@
+{
+ "crop": 256,
+ "stride": 32,
+ "s": 1.0,
+ "m": 0.1,
+ "q_min": 0.0002,
+ "split": "train",
+ "source": "cases",
+ "catalogue_sha256": {
+  "index.csv": "9cff7bb8d0a381c13443e9a7571e8a220d783ad23a03c929122d878a5fdf5242"
+ },
+ "clutter_png_sha256": "795b93fda9d31fb056cb9dd7cc3aaa85651ceab72c9cff6357958b52ff7633a6",
+ "weights_sha256": "c39a85f07b5e7b3e9f9485f3ceb832667265af55e65c92984688fe79cbea7ef7"
+}

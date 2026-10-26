@@ -1,0 +1,23 @@
+{
+ "echo_dbz": 20.0,
+ "ratio": 3.0,
+ "window_km": 15,
+ "min_freq": 0.1,
+ "max_dbz_std": 5.53,
+ "min_frames": 100,
+ "dry_cov20_max": null,
+ "frames": "train days of the D-14/D-28 manifest",
+ "stats_sha256": "7ff5fa305cc47fa6618e1435be222db64558f2254c392ab7adb3ac98a7356092",
+ "max_dbz_std_rule": "median dBZ std of non-candidate pixels",
+ "n_candidates": 13,
+ "diagnostic_dry_val": {
+  "pairs": 5185,
+  "threshold_mm_h": 1.0,
+  "hits_total": 47720,
+  "hits_outside_clutter": 43649,
+  "pixels_hit_ge_5pct_outside": 5,
+  "pixels_hit_ge_5pct_inside": 3
+ },
+ "n_pixels": 7,
+ "clutter_png_sha256": "795b93fda9d31fb056cb9dd7cc3aaa85651ceab72c9cff6357958b52ff7633a6"
+}
