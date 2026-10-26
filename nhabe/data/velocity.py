@@ -169,3 +169,46 @@ def velocity_subset(manifest: Path, root: Path, *, splits: Sequence[str] = ("tra
         "counts": {k: len(v) for k, v in lists.items()},
         **lists,
     }
+
+
+# ------------------------------------------------------------------- model C inputs (M4-02, data side)
+
+
+def velocity_input(reader: VelocityReader, event_id: str) -> np.ndarray:
+    """Full-grid velocity channels of one case (13, H, W) for a direction-C forecaster's predict()."""
+    return velocity_channels(reader.load(event_id))
+
+
+def velocity_windows(window_ids: Sequence[str], weights: np.ndarray, subset: Path,
+                     split: str = "train") -> tuple[list[str], np.ndarray]:
+    """Train windows (and their precomputed sampler weights) that have velocity, from the subset manifest."""
+    from .sampler import restrict
+
+    keep = set(json.loads(Path(subset).read_text())[split])
+    return restrict(list(window_ids), weights, [e for e in window_ids if e in keep])
+
+
+class VelocityCrops:
+    """`WeightedCrops` plus "vel" (13, crop, crop): the velocity channels cut at the same window as the rain crop.
+    Every window must have velocity (use `velocity_windows` first); C and its base model train on these windows."""
+
+    def __init__(self, crops, reader: VelocityReader):
+        missing = [e for e in crops.ids if not reader.has(e)]
+        if missing:
+            raise ValueError(f"{len(missing)} windows have no velocity, e.g. {missing[:3]}; "
+                             "filter them with velocity_windows")
+        self.crops, self.reader = crops, reader
+        self.sample_weights = crops.sample_weights
+
+    def set_epoch(self, epoch: int) -> None:
+        self.crops.set_epoch(epoch)
+
+    def __len__(self) -> int:
+        return len(self.crops)
+
+    def __getitem__(self, k: int) -> dict:
+        item = self.crops[k]
+        r0, c0 = (int(v) for v in item["origin"])
+        c = self.crops.cfg.crop
+        item["vel"] = velocity_input(self.reader, item["event_id"])[:, r0:r0 + c, c0:c0 + c]
+        return item

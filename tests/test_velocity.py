@@ -161,3 +161,31 @@ def test_reader_rejects_unexpected_nyquist(tmp_path, root_factory):
         cv2.imwrite(str(root / row["png"]), encode_vel(np.full((N, N), 25.0, np.float32)))
     with pytest.raises(ValueError, match="Nyquist"):
         reader.load("202108051200")
+
+
+def test_velocity_crops_cut_the_same_window(tmp_path, root_factory):
+    import json
+
+    from nhabe.data.reader import EventReader
+    from nhabe.data.sampler import SamplerConfig, WeightedCrops
+    from nhabe.data.velocity import VelocityCrops, velocity_input, velocity_windows
+
+    ids = ["202108051200", "202108061200"]
+    root = root_factory(tmp_path / "data", tuple(ids), size=N)
+    _vel_root(root, ids[0])
+    subset = tmp_path / "vel.json"
+    subset.write_text(json.dumps({"train": [ids[0]]}))
+    q = np.arange(2 * 7 * 7, dtype=np.float32).reshape(2, 7, 7)
+    vids, vq = velocity_windows(ids, q, subset)
+    assert vids == [ids[0]] and np.array_equal(vq, q[:1])
+    cfg = SamplerConfig(crop=64, stride=32)
+    reader = EventReader(root)
+    ds = VelocityCrops(WeightedCrops(reader, vids, vq, "train", cfg=cfg), VelocityReader(root))
+    assert len(ds) == 49 and np.array_equal(ds.sample_weights, vq.reshape(-1))
+    item = ds[30]
+    r0, c0 = item["origin"]
+    full = velocity_input(VelocityReader(root), ids[0])
+    assert item["vel"].shape == (13, 64, 64) and np.array_equal(item["vel"], full[:, r0:r0 + 64, c0:c0 + 64])
+    assert item["x"].shape == (9, 64, 64)
+    with pytest.raises(ValueError, match="no velocity"):
+        VelocityCrops(WeightedCrops(reader, ids, q, "train", cfg=cfg), VelocityReader(root))
