@@ -1,0 +1,6 @@
+# B0 (configs/train/b0.toml), the checkpoint chosen on all val cases (runs/b0/selected.json), full metrics. M2.
+model = "model_b"
+split = "val_indep"
+train_config = "configs/train/b0.toml"
+ckpt = "selected"
+out = "runs/eval/b0/val_indep"

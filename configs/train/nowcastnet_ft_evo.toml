@@ -1,0 +1,19 @@
+# NowcastNet-FT step 1 (M1-05, D-21): fine-tune the evolution network with J_evo; 12 GPU-hours cap (D-27).
+# Smoke 26/10: 0.58 s/iter at batch 4 with the CPU contended, 1.9 GB VRAM. Batch 8 x accum 2 = the paper's 16.
+# max_steps sets the cosine schedule; max_hours cuts first if the machine is slower than estimated.
+run = "nowcastnet_ft_evo"
+model = "nowcastnet_ft"
+lr = 1e-4  # SPEC §7.2: the paper gives no fine-tuning lr
+weight_decay = 0.0  # Adam, as in the paper
+batch_size = 8
+crop = 256
+max_steps = 30000  # micro-steps = 15,000 optimizer steps
+max_hours = 12.0
+final_reserve_h = 2.5  # best + last on all val cases, 8 members each (~1 h each when the CPU is free)
+val_every = 5000
+log_every = 50
+
+[model_args]
+stage = "evolution"
+accum = 2
+n_members = 8

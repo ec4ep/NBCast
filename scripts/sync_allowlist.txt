@@ -1,0 +1,9 @@
+/nhabe/***
+/configs/***
+/tests/***
+/tools/***
+/scripts/***
+/pyproject.toml
+/docs/
+/docs/results/***
+/third_party/***

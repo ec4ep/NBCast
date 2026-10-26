@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Radar Nhà Bè
+Comment=Theo dõi mưa và gió từ radar Nhà Bè (http://localhost:5006)
+Exec=xdg-open http://localhost:5006/radar_viewer
+Icon=weather-showers
+Terminal=false
+Categories=Science;Education;

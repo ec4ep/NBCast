@@ -1,0 +1,12 @@
+# M0 report (TASKS M0-13): baselines on val, before any trained model. Paths are relative to the repo on the GPU
+# host. Pysteps rows are the configs chosen by the grid (M0-11), re-scored with the full metrics.
+name = "M0"
+title = "M0 — baselines on val (Nhà Bè, NHB_CD1_hyb)"
+reference = "persistence"
+runs = [
+  "runs/eval/persistence/val",
+  "runs/eval/nowcastnet_zs/val",
+  "runs/eval/nowcastnet_zs_2km/val",
+  "runs/eval/nowcastnet_zs/val_indep",
+  "runs/eval/nowcastnet_zs_2km/val_indep",
+]

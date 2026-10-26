@@ -1,0 +1,7 @@
+# pysteps S-PROG, 6 cascade levels, AR(2) (D-31 grid), full val cases. M0-11.
+model = "sprog"
+split = "val"
+n_cascade_levels = 6
+ar_order = 2
+buffer_mask = 10
+out = "runs/eval/sprog_c6_ar2/val"

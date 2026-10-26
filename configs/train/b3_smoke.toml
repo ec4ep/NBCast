@@ -1,0 +1,21 @@
+# Smoke run of B3 (evolution prior from the MRMS weights + SimVP residual on 29 frames, weighted L1, J_evo):
+# peak VRAM and s/iter with activation checkpointing (TASKS M2-04). Not reported.
+run = "b3_smoke"
+model = "model_b"
+lr = 1e-3
+batch_size = 2  # 4 ran out of memory at the first step (crop 256², bf16; SPEC §11 allows 2-4)
+max_steps = 60
+val_every = 50
+log_every = 10
+max_hours = 1.0
+val_limit = 8
+
+[model_args]
+loss = "wl1"
+prior = "mrms"
+lam_evo = 0.1
+grad_checkpoint = true
+hid_s = 64
+hid_t = 256
+n_s = 4
+n_t = 8

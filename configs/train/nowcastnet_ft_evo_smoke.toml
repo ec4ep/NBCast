@@ -1,0 +1,17 @@
+# Smoke run of NowcastNet-FT step 1 (evolution network only, M1-05): s/iter, peak VRAM, finite losses. Not reported.
+run = "nowcastnet_ft_evo_smoke"
+model = "nowcastnet_ft"
+lr = 1e-4
+weight_decay = 0.0  # the paper uses Adam
+batch_size = 4
+crop = 256
+max_steps = 80
+val_every = 80
+log_every = 10
+max_hours = 1.0
+val_limit = 4
+
+[model_args]
+stage = "evolution"
+accum = 4  # 4 x 4 = the paper's batch of 16
+n_members = 2

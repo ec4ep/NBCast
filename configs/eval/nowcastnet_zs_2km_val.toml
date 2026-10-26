@@ -1,0 +1,6 @@
+# NowcastNet zero-shot (US MRMS weights), 2 km, 8 noise members scored through their PMM (D-32). M0.
+model = "nowcastnet_zs"
+split = "val"
+pool = 2
+n_members = 8
+out = "runs/eval/nowcastnet_zs_2km/val"

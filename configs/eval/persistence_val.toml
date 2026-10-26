@@ -1,0 +1,3 @@
+# Persistence on the full validation cases (D-28), default masks (D-33). M0 baseline.
+model = "persistence"
+split = "val"

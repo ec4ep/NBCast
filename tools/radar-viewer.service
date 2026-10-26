@@ -1,0 +1,21 @@
+# systemd user service for tools/radar_viewer.py: http://localhost:5006 on the GPU host and its LAN.
+#
+# Install (as the user who owns ~/nowcastnet-rewritten):
+#   mkdir -p ~/.config/systemd/user && cp tools/radar-viewer.service ~/.config/systemd/user/
+#   systemctl --user daemon-reload && systemctl --user enable --now radar-viewer
+# Logs: journalctl --user -u radar-viewer -f        Restart after code changes: systemctl --user restart radar-viewer
+# Keeps running after logout only with lingering enabled (loginctl enable-linger).
+
+[Unit]
+Description=Radar Nha Be viewer (Panel)
+After=network-online.target
+
+[Service]
+WorkingDirectory=%h/nowcastnet-rewritten
+ExecStart=/bin/bash %h/nowcastnet-rewritten/tools/run_radar_viewer.sh data/nhabe
+Restart=on-failure
+RestartSec=10
+Nice=5
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,21 @@
+# Model A-noprior stage 1 (M3-02/M3-03): FlowHead on the frozen B, conditional flow matching (D-05, ADR-0005).
+# b_run = the selected B run (M2-05); A rebuilds it from runs/<b_run>/meta.json and selected.json.
+# 4 of the 12 GPU-hours of the A run (D-27); batch and crop to be confirmed by the probe (VRAM <= 10.5 GB).
+run = "a_noprior_head"
+model = "model_a"
+lr = 2e-4
+weight_decay = 0.0
+batch_size = 2
+crop = 256
+max_steps = 20000
+max_hours = 4.0
+final_reserve_h = 1.0
+val_every = 4000
+log_every = 50
+
+[model_args]
+b_run = "b"
+stage = "head"
+prior_cond = false
+k = 8
+n_members = 8

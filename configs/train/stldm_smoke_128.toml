@@ -1,0 +1,18 @@
+# Smoke run of STLDM (M1-07) at 128² crops, batch 4 x accum 1 = the upstream batch of 4: s/iter, peak VRAM,
+# finite losses. Not reported; the crop of the real run follows the probe (python -m nhabe.models.stldm_probe).
+run = "stldm_smoke_128"
+model = "stldm"
+lr = 1e-4  # upstream AdamW 1e-4
+weight_decay = 0.01  # torch AdamW default, as upstream
+batch_size = 4
+crop = 128
+max_steps = 100
+val_every = 100
+log_every = 10
+max_hours = 1.0
+val_limit = 2
+
+[model_args]
+accum = 1
+n_members = 2
+sampling_steps = 20

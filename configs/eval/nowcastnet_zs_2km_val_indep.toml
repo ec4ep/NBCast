@@ -1,0 +1,6 @@
+# NowcastNet zero-shot, 2 km, 8 members: ensemble metrics (CRPS, rank histogram, spread/skill) on val_indep (D-32). M0.
+model = "nowcastnet_zs"
+split = "val_indep"
+pool = 2
+n_members = 8
+out = "runs/eval/nowcastnet_zs_2km/val_indep"

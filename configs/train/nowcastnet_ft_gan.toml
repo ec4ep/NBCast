@@ -1,0 +1,23 @@
+# NowcastNet-FT step 2 (M1-06, D-21): GAN fine-tune from the selected step-1 checkpoint; 12 GPU-hours cap.
+# Smoke 26/10: 1.4 s/iter at batch 2 (k = 4 samples each), 6.0 GB VRAM; batch 4 would not fit 10.5 GB.
+# Before launching: set `init` to the checkpoint named in runs/nowcastnet_ft_evo/selected.json ("chosen").
+run = "nowcastnet_ft_gan"
+model = "nowcastnet_ft"
+lr = 3e-5  # generative network and discriminator; evolution network 3e-6 (x 0.1)
+weight_decay = 0.0
+batch_size = 2
+crop = 256
+max_steps = 22000
+max_hours = 12.0
+final_reserve_h = 2.5
+val_every = 4000
+log_every = 50
+
+[model_args]
+stage = "gan"
+init = "runs/nowcastnet_ft_evo/ckpt_best.pt"
+accum = 1
+k = 4
+beta = 6.0
+gamma = 20.0
+n_members = 8

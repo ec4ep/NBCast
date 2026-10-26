@@ -1,0 +1,8 @@
+# Base config of the M3-05 grid (python -m nhabe.models.a_ablation); ckpt = the chosen checkpoint of the A run.
+model = "model_a"
+split = "val_indep"
+name = "a"
+train_config = "configs/train/a_joint.toml"
+ckpt = "runs/a_joint/ckpt_best.pt"
+k = 8
+n_members = 8

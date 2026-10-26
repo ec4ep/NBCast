@@ -1,0 +1,5 @@
+# pysteps Lucas-Kanade extrapolation, buffer_mask 0 (D-31 grid {0, 10}), full val cases. M0-11.
+model = "lk"
+split = "val"
+buffer_mask = 0
+out = "runs/eval/lk_b0/val"
