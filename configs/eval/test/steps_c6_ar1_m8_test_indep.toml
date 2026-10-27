@@ -1,0 +1,9 @@
+# Frozen from steps_c6_ar1_m8_val_indep.toml for the single test scoring (D-31). Do not edit.
+model = "steps"
+split = "test_indep"
+n_members = 8
+n_cascade_levels = 6
+ar_order = 1
+buffer_mask = 10
+out = "runs/eval/steps_c6_ar1_m8/test_indep"
+frozen = true

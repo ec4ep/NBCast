@@ -29,6 +29,23 @@ def test_baseline_val_config_becomes_test_configs(tmp_path):
     assert cfgs["lk_b10_test_indep.toml"]["out"] == "runs/eval/lk_b10/test_indep"
 
 
+def test_indep_only_model_gets_the_test_indep_config_alone(tmp_path):
+    val = write(tmp_path / "configs/eval/steps_c6_ar1_m8_val_indep.toml",
+                'model = "steps"\nsplit = "val_indep"\nn_members = 8\nout = "runs/eval/steps_c6_ar1_m8/val_indep"\n')
+    [path] = freeze_config(val, tmp_path / "configs/eval/test", repo=tmp_path)
+    assert path.name == "steps_c6_ar1_m8_test_indep.toml"
+    assert tomlkit.parse(path.read_text()).unwrap() == {"model": "steps", "split": "test_indep", "n_members": 8,
+                                                        "out": "runs/eval/steps_c6_ar1_m8/test_indep",
+                                                        "frozen": True}
+
+
+def test_only_full_val_configs_are_frozen(tmp_path):
+    for i, body in enumerate(('split = "test"\n', 'split = "val"\nlimit = 10\n', 'split = "val_events"\n')):
+        val = write(tmp_path / f"configs/eval/m{i}_val.toml", f'model = "lk"\n{body}')
+        with pytest.raises(FreezeError):
+            freeze_config(val, tmp_path / "configs/eval/test", repo=tmp_path)
+
+
 def test_trained_model_checkpoint_is_pinned(tmp_path):
     run = tmp_path / "runs/b4"
     write(run / "selected.json", json.dumps({"chosen": "best"}))

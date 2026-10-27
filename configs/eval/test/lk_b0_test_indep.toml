@@ -1,0 +1,6 @@
+# Frozen from lk_b0_val.toml for the single test scoring (D-31). Do not edit.
+model = "lk"
+split = "test_indep"
+buffer_mask = 0
+out = "runs/eval/lk_b0/test_indep"
+frozen = true

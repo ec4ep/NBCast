@@ -4,9 +4,11 @@ A model claimed in the thesis is frozen by turning its val eval config into test
 test_cases) and test_indep (ensemble metrics, RAPSD), `frozen = true`, and for a trained model the checkpoint
 chosen on val pinned by path and sha256 (instead of "selected", which a later training run could change). A
 frozen eval verifies the sha256 before it scores (`verify_checkpoint`); the harness also requires committed,
-clean code and logs every test access.
+clean code and logs every test access. A model scored on *_indep only (STEPS, SPEC §7.1; STLDM, D-41) is frozen
+from its val_indep config and gets the test_indep config alone.
 
     python -m nhabe freeze configs/eval/<model>_val.toml ...    -> configs/eval/test/<model>_test[_indep].toml
+    python -m nhabe freeze configs/eval/<model>_val_indep.toml  -> configs/eval/test/<model>_test_indep.toml
 """
 
 from __future__ import annotations
@@ -40,11 +42,12 @@ def _chosen_checkpoint(cfg: dict, repo: Path) -> str:
 def freeze_config(val_config: Path, out_dir: Path, *, repo: Path) -> list[Path]:
     """Write <name>_test.toml and <name>_test_indep.toml next to each other in out_dir; returns their paths."""
     cfg = tomlkit.parse(Path(val_config).read_text()).unwrap()
-    if cfg.get("split") != "val" or cfg.get("limit"):
-        raise FreezeError(f"{val_config}: freeze starts from a full val config (split = val, no limit)")
+    if cfg.get("split") not in ("val", "val_indep") or cfg.get("limit"):
+        raise FreezeError(f"{val_config}: freeze starts from a full val or val_indep config (no limit)")
     if cfg.get("frozen"):
         raise FreezeError(f"{val_config}: already frozen")
-    name = Path(val_config).stem.removesuffix("_val")
+    indep_only = cfg["split"] == "val_indep"
+    name = Path(val_config).stem.removesuffix("_val_indep" if indep_only else "_val")
     pinned = {}
     if "train_config" in cfg:
         ckpt = _chosen_checkpoint(cfg, repo)
@@ -52,7 +55,7 @@ def freeze_config(val_config: Path, out_dir: Path, *, repo: Path) -> list[Path]:
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     paths = []
-    for split in TEST_SPLITS:
+    for split in ("test_indep",) if indep_only else TEST_SPLITS:
         t = dict(cfg) | pinned | {"split": split, "frozen": True}
         t["out"] = str(Path(cfg["out"]).parent / split) if "out" in cfg else f"runs/eval/{name}/{split}"
         if "groups" in cfg:  # the life-cycle stages of the test cases are computed at freeze time (D-31)
