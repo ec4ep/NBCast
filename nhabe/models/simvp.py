@@ -26,15 +26,17 @@ from torch import nn
 from torch.nn.init import trunc_normal_
 from torch.utils.checkpoint import checkpoint
 
-# frames per checkpointed chunk: the backward pass recomputes one chunk at a time, so its peak holds one chunk's
-# activations, not all B x T frames' (27/10: B3/B4 ran out of 12 GB at batch 2 with the encoder and decoder
-# each checkpointed whole, since recomputing the 40-frame decoder needs as much memory as not checkpointing it)
+# frames per chunk: the backward pass recomputes one chunk at a time, so its peak holds one chunk's activations, not
+# all B x T frames' (27/10: B3/B4 ran out of 12 GB at batch 2 with the encoder and decoder each checkpointed whole,
+# since recomputing the 40-frame decoder needs as much memory as not checkpointing it). Forecasts on the 512² grid
+# run in the same chunks, without checkpointing (the 20-frame decoder at 512² did not fit next to the training state).
 CKPT_FRAMES = 8
 
 
-def _chunked(fn, *frames: torch.Tensor, extra: tuple = ()) -> tuple[torch.Tensor, ...]:
-    """fn over the leading (frame) axis in checkpointed chunks; fn returns a tuple of per-frame tensors."""
-    outs = [checkpoint(fn, *(f[i:i + CKPT_FRAMES] for f in frames), *extra, use_reentrant=False)
+def _chunked(fn, *frames: torch.Tensor, extra: tuple = (), ckpt: bool = True) -> tuple[torch.Tensor, ...]:
+    """fn over the leading (frame) axis in chunks, checkpointed when ckpt; fn returns a tuple of per-frame tensors."""
+    outs = [checkpoint(fn, *(f[i:i + CKPT_FRAMES] for f in frames), *extra, use_reentrant=False) if ckpt
+            else fn(*(f[i:i + CKPT_FRAMES] for f in frames), *extra)
             for i in range(0, frames[0].shape[0], CKPT_FRAMES)]
     return tuple(torch.cat(parts) for parts in zip(*outs, strict=True))
 
@@ -271,17 +273,18 @@ class SimVP(nn.Module):
         """With return_features, also the last decoder layer before the readout: (B, t_out, hid_s, H, W), the
         input of B4's exceedance head (D-34)."""
         b, t, c, h, w = x.shape
-        ckpt = self.grad_checkpoint and self.training and torch.is_grad_enabled()
+        chunk = self.grad_checkpoint  # B3/B4: encoder and decoder in frame chunks, checkpointed while training
+        ckpt = chunk and self.training and torch.is_grad_enabled()
         enc_in = x.reshape(b * t, c, h, w)
-        embed, skip = _chunked(self.enc, enc_in) if ckpt else self.enc(enc_in)
+        embed, skip = _chunked(self.enc, enc_in, ckpt=ckpt) if chunk else self.enc(enc_in)
         _, c_, h_, w_ = embed.shape
         z = embed.reshape(b, t * c_, h_, w_)
         hid = self.hid(z if self.proj is None else self.proj(z)).reshape(b * self.t_out, c_, h_, w_)
         skip_last = skip.reshape(b, t, *skip.shape[1:])[:, -1]  # change 1: last input frame's skip
         skip_out = skip_last[:, None].expand(b, self.t_out, *skip_last.shape[1:]).reshape(b * self.t_out,
                                                                                             *skip_last.shape[1:])
-        if ckpt:
-            out, feat = _chunked(self.dec, hid, skip_out, extra=(True,))
+        if chunk:
+            out, feat = _chunked(self.dec, hid, skip_out, extra=(True,), ckpt=ckpt)
         else:
             out, feat = self.dec(hid, skip_out, return_features=True)
         if not return_features:

@@ -111,6 +111,9 @@ def test_gradient_checkpointing_changes_nothing_but_memory():
     torch.testing.assert_close(out_a, out_b)
     for pa, pb in zip(a.parameters(), b.parameters(), strict=True):
         torch.testing.assert_close(pa.grad, pb.grad, rtol=1e-9, atol=1e-11)
+    a.eval(), b.eval()  # forecasts: the same chunks, without checkpointing
+    with torch.no_grad():
+        torch.testing.assert_close(a(x, return_features=True), b(x, return_features=True), rtol=1e-12, atol=1e-12)
 
 
 def test_losses_can_return_the_parts_of_the_same_forward_pass():

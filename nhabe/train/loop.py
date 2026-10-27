@@ -52,6 +52,8 @@ def validate(model: TrainableModel, reader: EventReader, case_ids: Sequence[str]
     has P = 0 at every checkpoint, and the first one would otherwise be kept."""
     if split.startswith("test"):
         raise ValueError("the training loop never scores the test split (C7, D-31)")
+    if torch.cuda.is_available():  # the allocator's cache from training steps (~3 GB for B3) would crowd the 512²
+        torch.cuda.empty_cache()   # forecasts (27/10: b3_smoke_v2 ran out of memory in its first validation)
     model.eval()
     try:
         daily = score_cases(model.forecaster(), reader, case_ids, calendar_days(split), log_every=0)
