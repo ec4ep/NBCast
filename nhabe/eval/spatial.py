@@ -95,11 +95,19 @@ def fss_sums(pred: np.ndarray, obs: np.ndarray, mask: np.ndarray, thresholds: Se
         rows = np.flatnonzero(wet[leads].any(axis=(0, 2)))
         cols = np.flatnonzero(wet[leads].any(axis=(0, 1)))
         box = (leads, slice(max(rows[0] - r, 0), rows[-1] + r + 1), slice(max(cols[0] - r, 0), cols[-1] + r + 1))
-        m = mask[box]
-        for s, (cf, co) in enumerate(zip(_box_counts(bf[box], scales), _box_counts(bo[box], scales), strict=True)):
+        m, f, o = mask[box].astype(np.int32), bf[box], bo[box]
+        n = leads.size
+        wide = [s for s in scales if s > 1]
+        big = iter(_box_counts(np.concatenate((f, o)), wide) if wide else [])  # one integral image for both
+        for s, size in enumerate(scales):
+            if size == 1:  # the window is the pixel: S is the masked event field itself
+                out[leads, t, s] = np.stack([(f ^ o).sum(axis=(1, 2)), f.sum(axis=(1, 2)), o.sum(axis=(1, 2))], -1)
+                continue
+            c = next(big)
+            cf, co = c[:n] * m, c[n:] * m
             d = cf - co
-            squares = [(x * x * m).sum(axis=(1, 2), dtype=np.int64) for x in (d, cf, co)]
-            out[leads, t, s] = np.stack(squares, axis=-1) / scales[s] ** 4
+            out[leads, t, s] = np.stack([np.einsum("lij,lij->l", x, x, dtype=np.int64) for x in (d, cf, co)],
+                                        -1) / size ** 4
     return out
 
 

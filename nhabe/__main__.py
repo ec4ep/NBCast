@@ -94,7 +94,7 @@ TRAIN_TOML_EXTRAS = {"root", "val_limit", "device"}  # train TOML keys that are 
 
 # eval TOML keys that say where and how to score, not which model: left out of the model's identity
 NOT_MODEL = {"split", "out", "limit", "frozen", "manifest", "subset", "groups", "root", "name", "device",
-             "clutter_dir", "region_side"}
+             "clutter_dir", "region_side", "workers"}
 
 
 def _model_id(cfg: dict, forecaster) -> str:
@@ -133,7 +133,8 @@ def cmd_eval(config: Path) -> dict:
         g = Path(cfg["groups"])
         groups = json.loads((g if g.is_absolute() else REPO / g).read_text())["stages"]
     metrics = evaluate(forecaster, reader, case_ids, split, out, provenance=provenance,
-                       deployed=deployed_stamp(), frozen=bool(cfg.get("frozen", False)), groups=groups)
+                       deployed=deployed_stamp(), frozen=bool(cfg.get("frozen", False)), groups=groups,
+                       workers=int(cfg.get("workers", 1)))  # speed only: identical numbers, not in model_id
     print(f"{model} on {split}: {len(case_ids)} cases, P = {metrics['P']:.4f} -> {out}")
     return metrics
 
