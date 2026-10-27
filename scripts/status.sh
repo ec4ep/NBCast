@@ -169,7 +169,17 @@ def train_hours(cmd: str, running: bool) -> tuple[float, str]:
             if 0 < took <= reserve:
                 return took, "final choice only, as long as the last one"
         return reserve, "final choice only"
-    return min(cap, steps * S_IT / 3600 + reserve), f"{steps} steps, cap {cap:g} h"
+    s_it, basis = smoke_speed(str(cfg.get("run", "?")))
+    return min(cap, steps * s_it / 3600 + reserve), f"{steps} steps at {s_it:.2f} s/it ({basis}), cap {cap:g} h"
+
+
+def smoke_speed(run: str) -> tuple[float, str]:
+    """s/iter of the run's smoke (runs/<run>_smoke*/log.jsonl, the latest one that trained), else the default."""
+    for log in sorted(Path("runs").glob(f"{run}_smoke*/log.jsonl"), key=lambda p: p.stat().st_mtime, reverse=True):
+        rows = [r for r in map(json.loads, log.read_text().splitlines()) if "s_per_iter" in r]
+        if rows:
+            return rows[-1]["s_per_iter"], log.parent.name
+    return S_IT, "default"
 
 
 def exit_code(name: str) -> str | None:
@@ -219,6 +229,19 @@ fmt = lambda t: dt.datetime.fromtimestamp(t).strftime("%d/%m %H:%M")  # noqa: E7
 queue_alive = alive((Q / "pid").read_text()) if (Q / "pid").exists() else False
 if not queue_alive:
     print("queue NOT running: the times below assume it is started now")
+def started_here(name: str) -> bool:
+    pid_file = Path("runs") / name / "pid"
+    return pid_file.exists() and pid_file.stat().st_mtime > queue_start
+
+
+# a "+" job the queue refused to share the GPU with (too little VRAM) runs on its own right after its group
+split_groups = []
+for group in groups:
+    lead, *rest = group
+    refused = [j for j in rest if started_here(lead[0]) and not started_here(j[0]) and j[0] not in done]
+    split_groups.append([j for j in group if j not in refused])
+    split_groups += [[j] for j in refused]
+groups = split_groups
 for group in groups:
     for n, _ in group:
         if n not in done and exit_code(n) is not None:
