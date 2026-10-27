@@ -179,10 +179,10 @@ Mỗi tiêu chí "xong khi" ở trên phải có test có thể **trượt** khi
 - **Kiểm:** `UT(tests/test_stldm_adapter.py)` (@gpu).
 - **Phụ thuộc:** M1-01 · **GPU:** ~0,5 giờ.
 
-#### M1-08 · Run STLDM + chọn số bước DDIM ⚑ · H
-- **Làm:** train 12 giờ; chọn số bước DDIM trên `val_indep` (trong ngân sách 4 cấu hình) sao cho chấm test với M = 8 trên 4.230 ca **≤ 15 GPU-giờ**.
-- **Vì sao ⚑:** với 20 bước như bài gốc, M = 8 trên 4.230 ca tốn ~50 GPU-giờ, không vừa ngân sách. Đề xuất giữ D-32 (PMM M = 8 cho mọi ensemble) và coi số bước là đánh đổi tốc độ/chất lượng của chính STLDM, ghi rõ trong bảng.
-- **Phụ thuộc:** M1-07 · **GPU:** 12 giờ + ~5 giờ chọn số bước.
+#### M1-08 · Run STLDM + ~~chọn số bước DDIM ⚑~~ · H · ◐ ⚑ đóng 27/10 (D-42: 20 bước như bài gốc); run `stldm` trong hàng đợi sau b2
+- **Làm:** train 12 giờ (`configs/train/stldm.toml`: crop 128², batch 2 × accum 2, chọn checkpoint trên `val_indep`); chấm M = 8, 20 bước DDIM trên `val_indep` (≈ 5 GPU-giờ) và lúc đóng băng trên `test_indep` (≈ 6 GPU-giờ) (D-41, D-42).
+- **Vì sao từng ⚑:** với 20 bước, M = 8 trên test đủ 4.230 ca tốn ~50–60 GPU-giờ. Sau D-41 (chỉ `*_indep`), 20 bước vừa trần ≤ 15 GPU-giờ, nên không dò số bước.
+- **Phụ thuộc:** M1-07 · **GPU:** 12 giờ train + ≈ 11 giờ eval.
 
 **Checkpoint M1 (06/11):** mọi model M1 có `P` trên val, số tham số, VRAM, s/dự báo; ⚑ commit.
 
