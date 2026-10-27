@@ -84,6 +84,7 @@ def main() -> None:
     p.add_argument("--device", default="cuda:0")
     args = p.parse_args()
     dev = torch.device(args.device)
+    torch.zeros(1, device=dev)  # CUDA context first: reset_peak_memory_stats raises "Invalid device argument" before it
     result = {"stldm_train_step_gib": {f"{c}x{b}": stldm_step(c, b, dev) for c, b in
                                        ((128, 1), (128, 2), (128, 4), (256, 1), (256, 2))},
               "stldm_member_512": stldm_member(dev),

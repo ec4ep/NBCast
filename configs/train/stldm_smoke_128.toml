@@ -1,10 +1,12 @@
-# Smoke run of STLDM (M1-07) at 128² crops, batch 4 x accum 1 = the upstream batch of 4: s/iter, peak VRAM,
+# Smoke run of STLDM (M1-07) at 128² crops, batch 2 x accum 2 = the upstream batch of 4: s/iter, peak VRAM,
 # finite losses. Not reported; the crop of the real run follows the probe (python -m nhabe.models.stldm_probe).
+# Batch 4 x accum 1 ran out of memory on 27/10: 9.3 GiB allocated and 0.64 GiB more requested in the training step,
+# above the 10.5 GB cap (CONSTRAINTS) even alone on the GPU.
 run = "stldm_smoke_128"
 model = "stldm"
 lr = 1e-4  # upstream AdamW 1e-4
 weight_decay = 0.01  # torch AdamW default, as upstream
-batch_size = 4
+batch_size = 2
 crop = 128
 max_steps = 100
 val_every = 100
@@ -13,6 +15,6 @@ max_hours = 1.0
 val_limit = 2
 
 [model_args]
-accum = 1
+accum = 2
 n_members = 2
 sampling_steps = 20
