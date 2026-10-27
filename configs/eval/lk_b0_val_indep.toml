@@ -1,0 +1,6 @@
+# LK (buffer_mask 0, the M0-11 grid winner) on val_indep: the hybrid-input side of the M0-13 sensitivity pair.
+model = "lk"
+split = "val_indep"
+buffer_mask = 0
+out = "runs/eval/lk_b0/val_indep"
+workers = 2  # speed only; RAM is shared with the GPU queue's training run

@@ -250,6 +250,9 @@ def build_report(spec: Mapping, root: Path | None = None) -> dict:
     """Relative run paths in the spec are taken from `root` (default: the current directory)."""
     reps, seed = int(spec.get("reps", BOOTSTRAP_REPS)), int(spec.get("seed", BOOTSTRAP_SEED))
     runs = [Run((root or Path.cwd()) / p, shown=str(p)) for p in spec["runs"]]
+    for a, b in spec.get("pairs", []):  # a pair is compared in every split that has both runs, and must have one
+        if not any(r.model == a for r in runs if any(o.model == b and o.split == r.split for o in runs)):
+            raise KeyError(f"pair {a} - {b}: no split of the report has both runs")
     report: dict = {"name": spec["name"], "title": spec.get("title", spec["name"]), "reference": spec["reference"],
                     "bootstrap": {"reps": reps, "seed": seed, "block_days": BOOTSTRAP_BLOCK_DAYS},
                     "thresholds_mm_h": list(THRESHOLDS), "table_leads": list(TABLE_LEADS), "splits": {}}
@@ -269,10 +272,12 @@ def build_report(spec: Mapping, root: Path | None = None) -> dict:
         part["pairs"] = {}
         for a, b in spec.get("pairs", []):  # ablation steps: each row against the row it adds to
             if a not in by_name or b not in by_name:
-                raise KeyError(f"split {split}: pair {a} - {b} names a run that is not in the report")
+                continue  # e.g. a sensitivity run scored on val_indep only (M0-13)
             part["pairs"][f"{a} - {b}"] = compare(by_name[a], by_name[b], reps, seed) \
                 | {"by_group": _compare_groups(by_name[a], by_name[b], spec, reps, seed)}
         report["splits"][split] = part
+    if spec.get("data"):  # M0: the data artefacts the baselines were scored with (clutter map, monthly report)
+        report["data"] = {k: json.loads(((root or Path.cwd()) / v).read_text()) for k, v in spec["data"].items()}
     return report
 
 
@@ -354,6 +359,36 @@ def _group_section(rows: Mapping, diffs: Mapping, reference: str) -> list[str]:
     return out + [""]
 
 
+def _data_section(data: Mapping) -> list[str]:
+    """Clutter map (meta/clutter/clutter.json) and monthly reflectivity report (meta/monthly/<stream>.json)."""
+    out = ["## Data", ""]
+    c = data.get("clutter")
+    if c:
+        d = c["diagnostic_dry_val"]
+        out += [f"Clutter map (D-33): {c['n_pixels']} pixels masked in every frame, from the {c['frames']}. Rule: echo "
+                f"≥ {c['echo_dbz']:g} dBZ in ≥ {c['min_freq']:g} of the frames and ≥ {c['ratio']:g}× the median "
+                f"frequency within {c['window_km']} km, dBZ std ≤ {c['max_dbz_std']} ({c['max_dbz_std_rule']}); "
+                f"{c['n_candidates']} candidates before the std rule. Check on dry val frame pairs ({d['pairs']}): "
+                f"{d['hits_total']} pixel hits ≥ {d['threshold_mm_h']:g} mm/h, {d['hits_outside_clutter']} outside "
+                f"the map; pixels hit in ≥ 5 % of the pairs: {d['pixels_hit_ge_5pct_inside']} inside, "
+                f"{d['pixels_hit_ge_5pct_outside']} outside. Map sha256 `{c['clutter_png_sha256'][:12]}`.", ""]
+    m = data.get("monthly")
+    if m:
+        flags = m["flags"]["months"]
+        out += [f"Monthly reflectivity ({m['stream']}; rainy frame = cov20 ≥ {m['rainy_cov20']:g}; {m['note']}). "
+                f"Flag rule: {m['flags']['rule']}; flagged: "
+                + (", ".join(f"{k} ({v:.2f})" for k, v in flags.items()) or "none") + ".", "",
+                "| month | frames | rainy share | max dBZ p50 / p99 | cov35/cov20 median | vs same month | flag |",
+                "|---|---|---|---|---|---|---|"]
+        for month, r in m["months"].items():
+            out.append(f"| {month} | {r['frames']} | {_f(r['rainy_frac'], 2)} | "
+                       f"{_f(r.get('max_dbz_p50'), 1)} / {_f(r.get('max_dbz_p99'), 1)} | "
+                       f"{_f(r.get('cov35_over_cov20_median'))} | {_f(r.get('cov35_ratio_vs_same_month'), 2)} | "
+                       f"{'⚑' if month in flags else ''} |")
+        out.append("")
+    return out
+
+
 def render_markdown(report: Mapping) -> str:
     """Fixed-format text; the only source is the report dict (so it can be regenerated and diffed)."""
     b = report["bootstrap"]
@@ -406,6 +441,8 @@ def render_markdown(report: Mapping) -> str:
         out += _group_section(rows, part["vs_reference"], report["reference"])
         out += ["Provenance:", ""] + [f"- {name}: `{r['path']}`, code `{r['deployed']}`" for name, r in rows.items()]
         out.append("")
+    if report.get("data"):
+        out += _data_section(report["data"])
     return "\n".join(out)
 
 

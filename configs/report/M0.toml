@@ -24,7 +24,15 @@ runs = [
   # STEPS (8 members): the grid winner by P on val_indep: c6_ar1 0.0099 > c8_ar1 0.0097 > c6_ar2 0.0091
   #   > c8_ar2 0.0090
   "runs/eval/steps_c6_ar1_m8/val_indep",
+  # fill-region sensitivity (M0-13, SPEC §3.2): LK b0 on the hybrid input vs on the 0.5° PPI input, whose blocked
+  # sector is no data instead of cmax; truth and masks are the same. CPU, configs/eval/lk_b0{,_ppinan}_val_indep.toml
+  "runs/eval/lk_b0/val_indep",
+  "runs/eval/lk_b0_ppinan/val_indep",
 ]
+# compared only in the splits that have both runs (here val_indep)
+pairs = [["lk_b0_ppinan", "lk_b0"]]
+# data artefacts the baselines were scored with: the clutter map (D-33) and the monthly reflectivity report (M0-04)
+data = { clutter = "meta/clutter/clutter.json", monthly = "meta/monthly/NHB_CD1_hyb.json" }
 
 # Life-cycle groups (D-39): enable once the runs are scored with `groups = "runs/lifecycle/<split>.json"` in their
 # eval TOML (runs/lifecycle/val.json and val_indep.json exist, nhabe.eval.lifecycle). Direction C's primary

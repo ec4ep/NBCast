@@ -46,7 +46,7 @@ MODELS = {
     "persistence": lambda cfg: Persistence(),
     "nowcastnet_zs": lambda cfg: NowcastNetZS(pool=int(cfg.get("pool", 1)), n_members=int(cfg.get("n_members", 8)),
                                               device=cfg.get("device", "cuda:0")),
-    "lk": lambda cfg: PystepsLK(buffer_mask=int(cfg.get("buffer_mask", 10))),
+    "lk": lambda cfg: _input_variant(cfg, PystepsLK(buffer_mask=int(cfg.get("buffer_mask", 10)))),
     "sprog": lambda cfg: PystepsSPROG(n_cascade_levels=int(cfg.get("n_cascade_levels", 6)),
                                       ar_order=int(cfg.get("ar_order", 2)),
                                       buffer_mask=int(cfg.get("buffer_mask", 10))),
@@ -58,6 +58,18 @@ MODELS = {
     "model_b": model_b_forecaster,
     "stldm": stldm_forecaster,
 }
+
+
+def _input_variant(cfg: dict, forecaster):
+    """`input = "ppi"`: the 0.5° PPI frames as input, blocked sector = no data (M0-13 sensitivity check); the key
+    is part of model_id, so the run never pairs with the hybrid-input run as the same model."""
+    if cfg.get("input", "hyb") == "hyb":
+        return forecaster
+    if cfg["input"] != "ppi":
+        raise SystemExit(f"unknown input {cfg['input']!r} (hyb | ppi)")
+    from nhabe.forecasters.input_variants import PpiInput
+
+    return PpiInput(forecaster, Path(cfg.get("root", DEFAULT_ROOT)).expanduser())
 
 
 def _sha256(path: Path) -> str:

@@ -288,3 +288,41 @@ def test_explicit_pairs_for_ablation_steps(runs):
     assert "Ablation steps" in render_markdown(rep)
     with pytest.raises(KeyError):
         build_report(spec(runs) | {"pairs": [["good", "missing"]]})
+
+
+def test_a_pair_is_compared_only_in_the_splits_that_have_both_runs(runs, indep):
+    """M0-13: LK on blocked-as-no-data input exists on val_indep only; val still reports, without that pair."""
+    both = spec(runs) | {"runs": spec(runs)["runs"] + indep_spec(indep)["runs"], "pairs": [["ens", "ref"]]}
+    rep = build_report(both)
+    assert rep["splits"]["val"]["pairs"] == {} and set(rep["splits"]["val_indep"]["pairs"]) == {"ens - ref"}
+    with pytest.raises(KeyError, match="no split"):
+        build_report(both | {"pairs": [["ens", "good"]]})  # both exist, but never in the same split
+
+
+def test_data_section_reads_the_meta_files(runs, tmp_path):
+    """M0: clutter map and monthly report come from meta/ (relative to the report root); check-results covers them."""
+    shutil.copytree(runs["tmp"] / "runs", tmp_path / "runs")
+    (tmp_path / "meta").mkdir()
+    clutter = {"n_pixels": 7, "frames": "train days", "echo_dbz": 20.0, "min_freq": 0.1, "ratio": 3.0,
+               "window_km": 15, "max_dbz_std": 5.53, "max_dbz_std_rule": "median", "n_candidates": 13,
+               "clutter_png_sha256": "795b93fda9d3abc",
+               "diagnostic_dry_val": {"pairs": 10, "threshold_mm_h": 1.0, "hits_total": 4, "hits_outside_clutter": 3,
+                                      "pixels_hit_ge_5pct_inside": 1, "pixels_hit_ge_5pct_outside": 2}}
+    monthly = {"stream": "S", "rainy_cov20": 0.01, "note": "report only",
+               "flags": {"rule": "low", "months": {"2021-11": 0.242}},
+               "months": {"2021-10": {"frames": 10, "rainy_frac": 0.5, "max_dbz_p50": 50.0, "max_dbz_p99": 55.0,
+                                      "cov35_over_cov20_median": 0.1, "cov35_ratio_vs_same_month": 1.0},
+                          "2021-11": {"frames": 9, "rainy_frac": 0.2, "cov35_over_cov20_median": 0.02,
+                                      "cov35_ratio_vs_same_month": 0.242}}}
+    (tmp_path / "meta" / "clutter.json").write_text(json.dumps(clutter))
+    (tmp_path / "meta" / "monthly.json").write_text(json.dumps(monthly))
+    rel = {"name": "D", "reference": "ref", "runs": ["runs/eval/ref/val"], "reps": 50,
+           "data": {"clutter": "meta/clutter.json", "monthly": "meta/monthly.json"}}
+    md, js = write_report(rel, tmp_path / "out", root=tmp_path)
+    text = md.read_text()
+    assert "## Data" in text and "7 pixels masked" in text and "flagged: 2021-11 (0.24)" in text
+    assert "| 2021-11 | 9 | 0.20 | — / — | 0.020 | 0.24 | ⚑ |" in text
+    assert check_results(rel, md, js, root=tmp_path) == []
+    monthly["flags"]["months"] = {}  # a changed meta file is caught like a changed run
+    (tmp_path / "meta" / "monthly.json").write_text(json.dumps(monthly))
+    assert check_results(rel, md, js, root=tmp_path)

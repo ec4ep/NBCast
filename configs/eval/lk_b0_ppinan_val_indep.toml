@@ -1,0 +1,8 @@
+# M0-13 (SPEC §3.2): LK b0 on the 0.5° PPI input (blocked sector = no data) instead of the cmax-filled hybrid;
+# truth and masks unchanged. Paired with configs/eval/lk_b0_val_indep.toml in configs/report/M0.toml.
+model = "lk"
+split = "val_indep"
+buffer_mask = 0
+input = "ppi"
+out = "runs/eval/lk_b0_ppinan/val_indep"
+workers = 2  # speed only; RAM is shared with the GPU queue's training run
