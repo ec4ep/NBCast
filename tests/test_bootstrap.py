@@ -1,4 +1,4 @@
-"""Paired moving-block bootstrap over calendar days (D-29, TASKS M0-10). Tests use 500 replicates."""
+"""Paired circular block bootstrap over calendar days (D-29, D-40, TASKS M0-10). Tests use 500 replicates."""
 
 from __future__ import annotations
 
