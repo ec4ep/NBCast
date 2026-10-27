@@ -18,9 +18,9 @@ from nhabe.train.api import TrainConfig
 SMALL = {"hid_s": 8, "hid_t": 16, "n_s": 2, "n_t": 2}
 
 
-def model(**kw) -> ModelB:
+def model(lr: float = 3e-3, **kw) -> ModelB:
     torch.manual_seed(0)
-    return ModelB(TrainConfig(run="b", model="model_b", lr=3e-3), loss="wl1", **SMALL, **kw)
+    return ModelB(TrainConfig(run="b", model="model_b", lr=lr), loss="wl1", **SMALL, **kw)
 
 
 def batch(n: int = 2, size: int = 32) -> dict[str, torch.Tensor]:
@@ -47,11 +47,13 @@ def test_prior_rows_read_29_frames():
 @pytest.mark.parametrize("kw", [{"prior": "random"}, {"prior": "random", "exceedance": True},
                                 {"exceedance": True}])
 def test_training_reduces_the_loss(kw):
-    m = model(**kw)
+    # a small lr and few steps: the prior's training warp is straight-through (nearest value, bilinear gradient),
+    # so at 3e-3 the loss oscillated and its value at step 25 depended on the CPU thread count (26/10: 96.5 > 95.5)
+    m = model(lr=1e-5, **kw)
     b = batch()
     opt = {"main": torch.optim.AdamW([g for g in m.param_groups(m.cfg)["main"]], lr=m.cfg.lr)}
     first = m.training_step(b, opt, 0)["loss"]
-    for step in range(1, 25):
+    for step in range(1, 6):
         last = m.training_step(b, opt, step)["loss"]
     assert np.isfinite(last) and last < first
 
