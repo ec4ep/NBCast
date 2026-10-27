@@ -180,16 +180,20 @@ def train(cfg: TrainConfig, model: TrainableModel, reader: EventReader, train_id
     if not (out / "ckpt_best.pt").exists():
         save(out / "ckpt_best.pt")
 
-    # final choice by P on every val case (D-31), between the best monitored and the last checkpoint
+    # final choice by P on every val case (D-31), between the best monitored and the last checkpoint; a model that
+    # is only scored on *_indep chooses there too (`select_split`, STLDM: D-41); the keys stay "val_P"/"val_csi1"
+    split = getattr(model, "select_split", "val")
+    if split not in ("val", "val_indep"):
+        raise ValueError(f"select_split must be 'val' or 'val_indep', got {split!r}")
     results = {}
     best_step = torch.load(out / "ckpt_best.pt", map_location="cpu")["step"]
     for tag in ("best", "last") if best_step != step else ("last",):  # same checkpoint: score it once
         model.load_state_dict(torch.load(out / f"ckpt_{tag}.pt", map_location=dev)["model"])
-        results[tag] = validate(model, reader, val_all, "val")
+        results[tag] = validate(model, reader, val_all if split == "val" else val_indep, split)
     chosen = choose(results)
     selected = {"chosen": chosen, "val_P": {k: v[0] for k, v in results.items()},
                 "val_csi1": {k: v[1] for k, v in results.items()}, "steps": step, "stopped_by": stop,
-                "hours": elapsed() / 3600}
+                "hours": elapsed() / 3600, "select_split": split}
     (out / "selected.json").write_text(json.dumps(selected, indent=1, sort_keys=True) + "\n")
     model.load_state_dict(torch.load(out / f"ckpt_{chosen}.pt", map_location=dev)["model"])
     return selected

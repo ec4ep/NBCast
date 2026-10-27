@@ -273,3 +273,20 @@ def test_seed_fixes_the_initial_weights(monkeypatch):
     b = build_model(cfg)
     for (k, va), vb in zip(a.state_dict().items(), b.state_dict().values(), strict=True):
         torch.testing.assert_close(va, vb, msg=k)
+
+
+class IndepOnly(Tiny):
+    select_split = "val_indep"  # as STLDM (D-41): scored on *_indep only, so chosen there too
+
+
+@pytest.mark.parametrize(("make", "split", "n"), [(Tiny, "val", len(CASES)), (IndepOnly, "val_indep", 1)])
+def test_final_choice_runs_on_the_model_select_split(root_factory, tmp_path, monkeypatch, make, split, n):
+    import nhabe.train.loop as loop
+
+    calls, real = [], loop.validate
+    monkeypatch.setattr(loop, "validate", lambda m, r, ids, name: calls.append((name, len(ids))) or real(m, r, ids,
+                                                                                                         name))
+    cfg, reader, weights = setup(root_factory, tmp_path, max_steps=10)
+    selected = run(cfg, reader, weights, tmp_path, model=make(cfg))
+    assert selected["select_split"] == split and set(selected["val_P"]) == {"last"}
+    assert calls[-1] == (split, n)  # the final choice, after the periodic val_indep passes
