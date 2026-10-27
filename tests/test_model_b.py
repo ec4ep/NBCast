@@ -94,17 +94,23 @@ def test_deterministic_rows_have_no_probabilities():
 
 
 def test_gradient_checkpointing_changes_nothing_but_memory():
+    # float64: the chunks (simvp.CKPT_FRAMES) sum the weight gradients in another order, which float32 shows at ~1e-4
     torch.manual_seed(0)
-    a = SimVP(t_in=9, t_out=20, **SMALL)
-    b = SimVP(t_in=9, t_out=20, grad_checkpoint=True, **SMALL)
+    a = SimVP(t_in=9, t_out=20, **SMALL).double()
+    b = SimVP(t_in=9, t_out=20, grad_checkpoint=True, **SMALL).double()
     b.load_state_dict(a.state_dict())
-    x = torch.randn(2, 9, 1, 32, 32)
-    out_a, out_b = a(x), b(x)
+    x = torch.randn(2, 9, 1, 32, 32, dtype=torch.float64)  # 18 encoder and 40 decoder frames: several chunks
+    # the same seed before each pass: the translator's first block has DropPath 0.01 (OpenSTL's linspace(1e-2, ...)),
+    # and the checkpointed recompute must replay the same masks (preserve_rng_state)
+    torch.manual_seed(1)
+    out_a = a(x)
+    torch.manual_seed(1)
+    out_b = b(x)
     out_a.square().sum().backward()
     out_b.square().sum().backward()
     torch.testing.assert_close(out_a, out_b)
     for pa, pb in zip(a.parameters(), b.parameters(), strict=True):
-        torch.testing.assert_close(pa.grad, pb.grad, rtol=1e-4, atol=1e-6)
+        torch.testing.assert_close(pa.grad, pb.grad, rtol=1e-9, atol=1e-11)
 
 
 def test_losses_can_return_the_parts_of_the_same_forward_pass():
