@@ -86,13 +86,23 @@ def _clean(y: np.ndarray, stats: NanStats, event_id: str) -> np.ndarray:
 
 class _Pysteps:
     n_members = 1
+    cpu_parallel = True  # CPU-only and picklable: `nhabe eval` with workers copies it into each worker
 
     def __init__(self, *, buffer_mask: int = 10, timesteps: int = N_OUT, threads: int = 1):
+        self.buffer_mask, self.timesteps, self.threads = buffer_mask, timesteps, threads
+        self._set_threads()
+        # with `nhabe eval` workers each worker counts its own NaN share, so the periodic log is per worker
+        self.nan_stats = NanStats(name=self.name)
+
+    def _set_threads(self) -> None:
         import cv2
 
-        cv2.setNumThreads(threads)  # one process per core when the grid runs in parallel
-        self.buffer_mask, self.timesteps = buffer_mask, timesteps
-        self.nan_stats = NanStats(name=self.name)
+        cv2.setNumThreads(self.threads)  # one process per core when the grid or the eval workers run in parallel
+
+    def __setstate__(self, state: dict) -> None:
+        """A copy unpickled in a spawned eval worker sets its own OpenCV thread count again (16 by default)."""
+        self.__dict__.update(state)
+        self._set_threads()
 
 
 class PystepsLK(_Pysteps):

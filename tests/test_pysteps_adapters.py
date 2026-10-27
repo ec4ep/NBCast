@@ -127,3 +127,15 @@ def test_degenerate_cascade_is_counted_and_other_errors_still_raise():
     assert f._guarded("e1", boom("x contains non-finite values")) is None and f.degenerate == ["e1"]
     with pytest.raises(ValueError, match="other"):
         f._guarded("e2", boom("other problem"))
+
+
+def test_unpickled_copy_keeps_one_opencv_thread():
+    """`nhabe eval` workers receive the adapter by pickle; OpenCV must not fall back to all cores there."""
+    import pickle
+
+    import cv2
+
+    f = PystepsLK(threads=1)
+    cv2.setNumThreads(4)  # what a fresh (spawned) process would have
+    g = pickle.loads(pickle.dumps(f))
+    assert cv2.getNumThreads() == 1 and g.threads == 1 and g.name == f.name
