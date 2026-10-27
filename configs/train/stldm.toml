@@ -1,0 +1,23 @@
+# STLDM (M1-07, D-35), upstream HKO-7 hyperparameters, 128² windows cut from the loader's 256² crops (D-41);
+# 12 GPU-hours cap (D-27). Smoke 27/10 (stldm_smoke_128_v2, alone on the GPU): 0.355 s per micro-step at batch 2,
+# 7.25 GiB peak. Batch 2 x accum 2 = the upstream batch of 4; steps count micro-steps.
+# Validation in the loop uses 1 member (~7 s/case at 512², DDIM 20): val_indep (353) ~41 min, 4 times. The final
+# best-vs-last choice also runs on val_indep (select_split, D-41), not on all val. Eval with 8 members:
+# configs/eval/stldm_val_indep.toml. max_steps sets the cosine schedule; max_hours cuts first if the machine is slower than estimated.
+run = "stldm"
+model = "stldm"
+lr = 1e-4  # upstream AdamW 1e-4
+weight_decay = 0.01  # torch AdamW default, as upstream
+batch_size = 2
+crop = 128
+max_steps = 64000  # (12 - 1.75 reserve - ~2.7 h validation) h at <= 0.4 s/micro-step, with margin
+max_hours = 12.0
+final_reserve_h = 1.75  # best + last on val_indep, 1 member each (~41 min each)
+val_every = 16000
+log_every = 50
+seed = 0
+
+[model_args]
+accum = 2
+n_members = 1  # validation ensemble of the loop only; the eval sets its own (8)
+sampling_steps = 20  # DDIM steps, as upstream (D-42), for validation and eval alike

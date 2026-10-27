@@ -1,0 +1,9 @@
+# STLDM (M1-07), the checkpoint chosen on val_indep, 8 members. D-41: STLDM is scored on *_indep only
+# (~51 s/case at DDIM 20 on the RTX 3060, probe 27/10: val_indep (353 cases) ~5 h, the full val ~48 h).
+model = "stldm"
+split = "val_indep"
+train_config = "configs/train/stldm.toml"
+ckpt = "selected"
+n_members = 8
+sampling_steps = 20  # DDIM steps, the upstream default (D-42: not tuned)
+out = "runs/eval/stldm/val_indep"

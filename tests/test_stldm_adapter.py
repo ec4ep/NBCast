@@ -39,12 +39,35 @@ def test_config_keeps_upstream_hyperparameters():
     assert c["stldm_param"]["patch_size"] == 16 and c["vp_param"]["hid_T"] == 512
 
 
+def test_final_checkpoint_choice_runs_on_val_indep():
+    """D-41: the shared loop reads `select_split`; all val (3,373 cases) would cost ~6 h per checkpoint and member."""
+    m, _ = make()
+    assert m.select_split == "val_indep"
+
+
 def test_training_step_updates_and_logs_every_loss():
     m, opt = make()
     w = next(m.parameters()).clone()
     logs = m.training_step(batch(), opt, 0)
     assert {"recon", "mu", "diff", "prior"} <= set(logs) and np.isfinite(logs["loss"])
     assert not torch.equal(w, next(m.parameters()))
+
+
+def test_loader_crops_are_cut_to_the_model_crop():
+    """The loader gives the sampler's crop (256² on the GPU); STLDM at crop 128 must see 128² (27/10 smoke OOM)."""
+    m, opt = make(crop=32)
+    b = batch(s=64)
+    x = m.sub_crop(b["x"], 3)
+    assert x.shape == (2, 9, 32, 32) and torch.equal(x, m.sub_crop(b["x"], 3))
+    y = m.sub_crop(b["y"], 3)
+    i, j = next((i, j) for i in range(33) for j in range(33) if torch.equal(b["x"][0, :, i:i + 32, j:j + 32], x[0]))
+    assert torch.equal(y[0], b["y"][0, :, i:i + 32, j:j + 32])  # input and target from the same window
+    seen = []
+    p = next(m.parameters())
+    m.net.compute_loss = lambda xu, yu: seen.append((xu.shape, yu.shape)) or (p.sum() * 0,) * 4
+    m.training_step(b, opt, 0)
+    assert seen == [((2, 9, 1, 32, 32), (2, 20, 1, 32, 32))]
+    assert m.sub_crop(b["x"][..., :32, :32], 0).shape[-1] == 32  # already at the model crop: unchanged
 
 
 def test_forecaster_contract_on_a_larger_grid_and_seeds():
@@ -59,3 +82,23 @@ def test_forecaster_contract_on_a_larger_grid_and_seeds():
     state = torch.random.get_rng_state()
     f.predict(x, event_id="e", seed=6)
     assert torch.equal(state, torch.random.get_rng_state())  # the global RNG is left alone
+
+
+def test_eval_forecaster_loads_the_checkpoint_with_the_eval_ensemble(tmp_path):
+    """`nhabe eval` (MODELS["stldm"]): weights from ckpt, n_members / sampling_steps from the eval config (D-41)."""
+    import tomlkit
+
+    from nhabe.models.stldm import STLDMForecaster, eval_forecaster
+
+    m, _ = make(crop=32, n_members=2, sampling_steps=2)
+    m.eval()
+    train_toml = tmp_path / "stldm_tiny.toml"
+    train_toml.write_text(tomlkit.dumps({"run": "stldm_tiny", "model": "stldm", "crop": 32, "batch_size": 2,
+                                         "model_args": {"n_members": 2, "sampling_steps": 2, "overrides": TINY}}))
+    ckpt = tmp_path / "ckpt_last.pt"
+    torch.save({"model": m.state_dict(), "step": 0}, ckpt)
+    f = eval_forecaster({"train_config": str(train_toml), "ckpt": str(ckpt), "n_members": 3, "device": "cpu"})
+    assert (f.n_members, f.sampling_steps, f.checkpoint, f.name) == (3, 2, ckpt, "stldm_tiny")
+    x = (np.random.default_rng(1).random((9, 32, 32)) * 20).astype(np.float32)
+    want = STLDMForecaster(m.net, "w", 3, 2).predict(x, event_id="e", seed=4)
+    assert np.array_equal(f.predict(x, event_id="e", seed=4), want)

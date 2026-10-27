@@ -12,7 +12,8 @@ Differences from the upstream trainer, all on the data side or the shared loop (
 - the upstream losses cover every pixel; our loss mask is not applied (no-data pixels hold 0 in both input and
   target, as in the upstream setting);
 - schedule: the shared loop's 500-step warmup + cosine instead of 2,000-step warmup + cosine to 1e-6;
-- training crop (128² or 256²) chosen by measured VRAM; scoring on the full 512² grid.
+- training crop chosen by measured VRAM (128²: a 256² step does not fit, probe 27/10), cut at random from the
+  loader's 256² crop inside `training_step`; scoring on the full 512² grid.
 
 Ensembles: member m samples with torch seeded by `member_seed(seed, m)` inside a forked RNG, so members are
 reproducible and independent of the ensemble size, and the global RNG is left untouched.
@@ -93,6 +94,9 @@ class STLDMForecaster:
 
 
 class STLDM(nn.Module):
+    # the loop's final best-vs-last choice runs on val_indep, not all val (D-41): ~6 s per member and case
+    select_split = "val_indep"
+
     def __init__(self, cfg: TrainConfig, *, accum: int = 1, n_members: int = 8, sampling_steps: int = 20,
                  overrides: dict | None = None):
         super().__init__()
@@ -103,10 +107,21 @@ class STLDM(nn.Module):
     def param_groups(self, cfg: TrainConfig) -> dict[str, list[dict]]:
         return {"main": [{"params": list(self.net.parameters())}]}
 
+    def sub_crop(self, t: torch.Tensor, step: int) -> torch.Tensor:
+        """A `cfg.crop`² window of each sample, same place for every frame, drawn by a generator seeded with
+        (seed, step) so a rerun sees the same windows. The shared loader always gives the sampler's 256² crops
+        (TrainConfig.crop is informational for the other models); a 256² step does not fit 12 GB (probe 27/10)."""
+        size, full = self.cfg.crop, t.shape[-1]
+        if size >= full:
+            return t
+        g = torch.Generator().manual_seed(self.cfg.seed * 1_000_003 + step)
+        corners = torch.randint(0, full - size + 1, (t.shape[0], 2), generator=g).tolist()
+        return torch.stack([s[..., i:i + size, j:j + size] for s, (i, j) in zip(t, corners, strict=True)])
+
     def training_step(self, batch: dict[str, torch.Tensor], opt: dict[str, torch.optim.Optimizer],
                       step: int) -> dict[str, float]:
-        x = to_unit(batch["x"])[:, :, None]
-        y = to_unit(batch["y"])[:, :, None]
+        x = to_unit(self.sub_crop(batch["x"], step))[:, :, None]
+        y = to_unit(self.sub_crop(batch["y"], step))[:, :, None]
         recon, mu, diff, prior = self.net.compute_loss(x, y)
         loss = (recon + mu + diff + prior).float()
         (loss / self.accum).backward()
@@ -120,3 +135,33 @@ class STLDM(nn.Module):
 
     def forecaster(self) -> STLDMForecaster:
         return STLDMForecaster(self.net, self.name, self.n_members, self.sampling_steps)
+
+
+def eval_forecaster(cfg: dict) -> STLDMForecaster:
+    """Forecaster for `nhabe eval` (MODELS["stldm"]). Eval TOML keys: train_config (the run's TOML), ckpt
+    ("selected" by default: runs/<run>/selected.json), n_members (default 8, D-41), sampling_steps (DDIM steps,
+    default the run's), name (default: the run), device. The run's model_args.n_members is the validation
+    ensemble of the training loop only. Relative paths are taken from the repo; the forecaster carries
+    `checkpoint`, whose sha256 goes into the eval's model_id (C13)."""
+    import dataclasses
+    import json
+
+    import tomlkit
+
+    from nhabe.paths import REPO
+
+    raw = tomlkit.parse((REPO / cfg["train_config"]).read_text()).unwrap()
+    fields = {f.name for f in dataclasses.fields(TrainConfig)}
+    tcfg = TrainConfig(**{k: v for k, v in raw.items() if k in fields})
+    ckpt = cfg.get("ckpt", "selected")
+    if ckpt == "selected":
+        run_dir = REPO / "runs" / tcfg.run
+        ckpt = run_dir / f"ckpt_{json.loads((run_dir / 'selected.json').read_text())['chosen']}.pt"
+    ckpt = REPO / ckpt
+    model = STLDM(tcfg, **tcfg.model_args)
+    model.load_state_dict(torch.load(ckpt, map_location="cpu")["model"])
+    model.to(cfg.get("device", "cuda:0")).eval()
+    f = STLDMForecaster(model.net, cfg.get("name", model.name), int(cfg.get("n_members", 8)),
+                        int(cfg.get("sampling_steps", model.sampling_steps)))
+    f.checkpoint = ckpt
+    return f
