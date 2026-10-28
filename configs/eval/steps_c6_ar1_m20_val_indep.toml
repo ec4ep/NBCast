@@ -1,0 +1,10 @@
+# pysteps STEPS, 20 members, the M0-11 grid winner (6 cascade levels, AR(1), buffer 10) on val_indep: the appendix
+# row (TASKS M0-11: M = 8 in the main table, 20 in the appendix). CPU only; run on the personal laptop (28/10).
+model = "steps"
+split = "val_indep"
+n_members = 20
+n_cascade_levels = 6
+ar_order = 1
+buffer_mask = 10
+out = "runs/eval/steps_c6_ar1_m20/val_indep"
+workers = 1  # speed only; one ~3 GB process next to the GPU evals on a 11 GB WSL

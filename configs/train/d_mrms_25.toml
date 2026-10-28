@@ -1,0 +1,29 @@
+# Axis D (D-01, SPEC S7): B = B4 on B1 with the evolution prior initialised from the MRMS weights ("pretrain -> fine-tune"),
+# trained on 25 % of the train days; everything else as configs/train/b4.toml (on B1, which won B1 vs B2 on 27/10).
+# Budget: 6 h cap (D-27) minus 3 h for the best-vs-last choice on all val (~1.5 s/case) leaves ~3 h of
+# training, the same for both runs; the 100 % + pretrain point is the main B run.
+run = "d_mrms_25"
+model = "model_b"
+lr = 1e-3  # SPEC §7.3 (OpenSTL)
+weight_decay = 0.05
+batch_size = 2
+crop = 256
+max_steps = 10000  # (6 - 3 reserve - ~0.3 h validation) h at ~0.9 s/iter (b4_smoke_v3), with margin
+max_hours = 6.0  # D-27: 6 GPU-hours per axis-D run
+final_reserve_h = 3.0
+val_every = 5000
+log_every = 50
+seed = 0
+days_fraction = 0.25  # nested 25 % of train days, seed 0 (M0-03); the same days for both runs
+
+[model_args]
+loss = "wl1"
+prior = "mrms"
+lam_evo = 0.1
+grad_checkpoint = true
+exceedance = true
+lam_cls = 0.1
+hid_s = 64
+hid_t = 256
+n_s = 4
+n_t = 8

@@ -1,0 +1,30 @@
+# B4 on top of B1 (M2-04/M2-05, ADR-0004): NowcastNet evolution prior (MRMS weights) + SimVP residual
+# on [T(x), T(x_evo)] (29 frames, projected to 9 before the translator = B0's size), + 0.1 x J_evo; + exceedance head (BCE + Dice, 0.1, D-34).
+# B1 won B1 vs B2 on val P (27/10: B1 best 0.0355, B2 best 0.0339 on all val; PCPSD at 0.001 had a median
+# gradient ratio of 0.26 on the final B1, so the loss term was active), so B3/B4 add to B1 (SPEC §7.4).
+# Smoke 27/10 (b4_smoke_v3, alone on the GPU): 5.62 GiB, 0.90 s/iter at batch 2 with 8-frame checkpointing.
+# Validation ~1.5 s/case (prior + 29 frames): final best-vs-last on all val ~3 h.
+run = "b4"
+model = "model_b"
+lr = 1e-3  # SPEC §7.3 (OpenSTL)
+weight_decay = 0.05
+batch_size = 2
+crop = 256
+max_steps = 32000  # (12 - 3 reserve - ~0.5 h validation) h at ~0.9 s/iter, with margin
+max_hours = 12.0
+final_reserve_h = 3.0
+val_every = 8000
+log_every = 50
+seed = 0
+
+[model_args]
+loss = "wl1"
+prior = "mrms"
+lam_evo = 0.1
+grad_checkpoint = true
+exceedance = true
+lam_cls = 0.1
+hid_s = 64
+hid_t = 256
+n_s = 4
+n_t = 8
