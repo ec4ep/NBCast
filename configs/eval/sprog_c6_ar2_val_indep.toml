@@ -1,0 +1,9 @@
+# pysteps S-PROG, 6 cascade levels, AR(2) (the D-31 grid winner on val) on val_indep: the S-PROG row next to
+# STEPS and STLDM, which are scored on *_indep only. M0-11.
+model = "sprog"
+split = "val_indep"
+n_cascade_levels = 6
+ar_order = 2
+buffer_mask = 10
+out = "runs/eval/sprog_c6_ar2/val_indep"
+workers = 2  # speed only; RAM is shared with the GPU queue's training run

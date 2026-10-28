@@ -24,6 +24,9 @@ runs = [
   # STEPS (8 members): the grid winner by P on val_indep: c6_ar1 0.0099 > c8_ar1 0.0097 > c6_ar2 0.0091
   #   > c8_ar2 0.0090
   "runs/eval/steps_c6_ar1_m8/val_indep",
+  # S-PROG c6_ar2 (the val winner) also on val_indep: the row next to STEPS and STLDM (*_indep only). CPU,
+  # configs/eval/sprog_c6_ar2_val_indep.toml
+  "runs/eval/sprog_c6_ar2/val_indep",
   # fill-region sensitivity (M0-13, SPEC §3.2): LK b0 on the hybrid input vs on the 0.5° PPI input, whose blocked
   # sector is no data instead of cmax; truth and masks are the same. CPU, configs/eval/lk_b0{,_ppinan}_val_indep.toml
   "runs/eval/lk_b0/val_indep",
