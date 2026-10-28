@@ -13,6 +13,7 @@ License 2.0 (http://www.apache.org/licenses/LICENSE-2.0). The classes below are 
    the GPU host; torch.nn.init.trunc_normal_ has the same semantics).
 4. Optional activation checkpointing of the full-resolution encoder and decoder (`grad_checkpoint`), in chunks of
    CKPT_FRAMES frames: both act on each frame alone (GroupNorm per sample), so the chunks give the same result.
+   Forecasts (no gradient) always run them in these chunks, for every model.
 5. Optional 1x1 projection of the T_in encoded frames to t_mid frames before the translator (`t_mid`).
 6. `forward(return_features=True)` also returns the last decoder features (B4's exceedance head).
 """
@@ -29,7 +30,8 @@ from torch.utils.checkpoint import checkpoint
 # frames per chunk: the backward pass recomputes one chunk at a time, so its peak holds one chunk's activations, not
 # all B x T frames' (27/10: B3/B4 ran out of 12 GB at batch 2 with the encoder and decoder each checkpointed whole,
 # since recomputing the 40-frame decoder needs as much memory as not checkpointing it). Forecasts on the 512² grid
-# run in the same chunks, without checkpointing (the 20-frame decoder at 512² did not fit next to the training state).
+# run in the same chunks, without checkpointing, for every model (the 20-frame decoder at 512² did not fit next to
+# B3's training state, nor in a 6 GB GPU for B1).
 CKPT_FRAMES = 8
 
 
@@ -273,8 +275,11 @@ class SimVP(nn.Module):
         """With return_features, also the last decoder layer before the readout: (B, t_out, hid_s, H, W), the
         input of B4's exceedance head (D-34)."""
         b, t, c, h, w = x.shape
-        chunk = self.grad_checkpoint  # B3/B4: encoder and decoder in frame chunks, checkpointed while training
-        ckpt = chunk and self.training and torch.is_grad_enabled()
+        # frame chunks: B3/B4 always (checkpointed while training); every model when forecasting, which needs no
+        # gradient (28/10: B1's 20-frame decoder at 512² spilled out of a 6 GB GPU into shared memory, ~7x slower)
+        training = self.training and torch.is_grad_enabled()
+        chunk = self.grad_checkpoint or not training
+        ckpt = self.grad_checkpoint and training
         enc_in = x.reshape(b * t, c, h, w)
         embed, skip = _chunked(self.enc, enc_in, ckpt=ckpt) if chunk else self.enc(enc_in)
         _, c_, h_, w_ = embed.shape

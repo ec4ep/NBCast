@@ -116,6 +116,19 @@ def test_gradient_checkpointing_changes_nothing_but_memory():
         torch.testing.assert_close(a(x, return_features=True), b(x, return_features=True), rtol=1e-12, atol=1e-12)
 
 
+def test_forecasts_of_every_model_run_in_frame_chunks_with_the_same_result(monkeypatch):
+    import nhabe.models.simvp as simvp
+
+    torch.manual_seed(0)
+    m = SimVP(t_in=9, t_out=20, **SMALL).double().eval()  # no grad_checkpoint: B0-B2
+    x = torch.randn(2, 9, 1, 32, 32, dtype=torch.float64)
+    with torch.no_grad():
+        chunked = m(x, return_features=True)  # 18 encoder, 40 decoder frames in chunks of 8
+        monkeypatch.setattr(simvp, "CKPT_FRAMES", 10**6)  # one chunk = the whole batch, as before 28/10
+        whole = m(x, return_features=True)
+    torch.testing.assert_close(chunked, whole, rtol=1e-12, atol=1e-12)
+
+
 def test_losses_can_return_the_parts_of_the_same_forward_pass():
     m = model(prior="random")
     terms, parts = m.losses(batch(), return_parts=True)
