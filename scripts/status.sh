@@ -211,7 +211,10 @@ def bar(frac: float) -> str:
 
 
 Q = Path("runs/queue")
-queue_start = (Q / "pid").stat().st_mtime if (Q / "pid").exists() else 0.0
+if not (Q / "jobs.txt").exists():  # e.g. the personal laptop before its first queue
+    print("no queue here (runs/queue/jobs.txt)")
+    raise SystemExit
+queue_start =(Q / "pid").stat().st_mtime if (Q / "pid").exists() else 0.0
 done = {line.split("\t")[0]: line.split("\t")[1] for line in (Q / "done.txt").read_text().splitlines()
         if "\t" in line} if (Q / "done.txt").exists() else {}
 groups: list[list[tuple[str, str]]] = []
