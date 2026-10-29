@@ -100,5 +100,55 @@ def test_eval_forecaster_loads_the_checkpoint_with_the_eval_ensemble(tmp_path):
     f = eval_forecaster({"train_config": str(train_toml), "ckpt": str(ckpt), "n_members": 3, "device": "cpu"})
     assert (f.n_members, f.sampling_steps, f.checkpoint, f.name) == (3, 2, ckpt, "stldm_tiny")
     x = (np.random.default_rng(1).random((9, 32, 32)) * 20).astype(np.float32)
-    want = STLDMForecaster(m.net, "w", 3, 2).predict(x, event_id="e", seed=4)
-    assert np.array_equal(f.predict(x, event_id="e", seed=4), want)
+    want = STLDMForecaster(m.net, "w", 3, 2, tile=32).predict(x, event_id="e", seed=4)
+    assert np.array_equal(f.predict(x, event_id="e", seed=4), want) and f.tile == 32
+
+
+def test_tile_starts_cover_the_grid():
+    from nhabe.models.stldm import tile_starts
+
+    assert tile_starts(32, 8) == [0, 8, 16, 24] and tile_starts(12, 8) == [0, 4] and tile_starts(8, 8) == [0]
+
+
+def test_tiled_sampling_on_one_tile_is_the_upstream_sample():
+    from nhabe.models.stldm import sample_tiled
+
+    m, _ = make(crop=32)
+    m.eval()
+    net = m.net
+    net.sampling_timesteps, net.is_ddim_sampling = 2, True
+    xu = to_unit(torch.rand(1, 9, 1, 32, 32, generator=torch.Generator().manual_seed(0)) * 30)
+    torch.manual_seed(3)
+    want, _ = net.sample(xu)
+    torch.manual_seed(3)
+    assert torch.equal(sample_tiled(net, xu, 32), want)
+
+
+@pytest.mark.parametrize("grid", [64, 48])  # 48: a remainder, covered by an overlapping last tile
+def test_denoiser_sees_only_training_size_windows(grid):
+    """29/10: sampled on the full grid, the 128²-trained denoiser gave half the rain and CSI(>=1) 0.04 (stldm run)."""
+    from nhabe.models.stldm import sample_tiled
+
+    m, _ = make(crop=32)
+    m.eval()
+    net = m.net
+    net.sampling_timesteps, net.is_ddim_sampling = 2, True
+    seen, backbone_in = [], []
+    unet_forward, backbone_forward = net.diff_unet.forward, net.backbone.forward
+    net.diff_unet.forward = lambda x, t, conds=None: seen.append(x.shape) or unet_forward(x, t, conds=conds)
+    net.backbone.forward = lambda x: backbone_in.append(x.shape) or backbone_forward(x)
+    xu = to_unit(torch.rand(1, 9, 1, grid, grid, generator=torch.Generator().manual_seed(0)) * 30)
+    y = sample_tiled(net, xu, 32)
+    n = len(range(0, grid - 32 + 1, 32)) + (grid % 32 > 0)
+    assert y.shape == (1, 20, 1, grid, grid) and torch.isfinite(y).all()
+    assert backbone_in == [(1, 9, 1, grid, grid)]  # the condition sees the whole grid
+    assert seen == [(n * n, 20, 8, 8, 8)] * 2  # 2 DDIM steps, n² latent tiles of 32 / 4 px, 8 channels
+
+
+def test_tiled_sampling_refuses_ancestral_sampling():
+    from nhabe.models.stldm import sample_tiled
+
+    m, _ = make(crop=32)
+    m.net.sampling_timesteps, m.net.is_ddim_sampling = 10, False
+    with pytest.raises(ValueError, match="DDIM"):
+        sample_tiled(m.net, torch.zeros(1, 9, 1, 64, 64), 32)

@@ -13,7 +13,13 @@ Differences from the upstream trainer, all on the data side or the shared loop (
   target, as in the upstream setting);
 - schedule: the shared loop's 500-step warmup + cosine instead of 2,000-step warmup + cosine to 1e-6;
 - training crop chosen by measured VRAM (128²: a 256² step does not fit, probe 27/10), cut at random from the
-  loader's 256² crop inside `training_step`; scoring on the full 512² grid.
+  loader's 256² crop inside `training_step`;
+- scoring on the 512² grid with the diffusion sampled per tile of the training crop (`sample_tiled`, 29/10): the
+  backbone (convolutions only) runs on the full grid and conditions every tile, the initial noise is one field
+  over the grid, and the assembled latent is decoded once. Sampled on the full grid, the denoiser's global
+  operations (mid-block attention over 16x the tokens, GroupNorm statistics over 16x the area) differ from
+  training: the 64k-step run scored CSI(>=1) 0.04 on val_indep and gave half the rain. Upstream trains and samples
+  at one resolution.
 
 Ensembles: member m samples with torch seeded by `member_seed(seed, m)` inside a forked RNG, so members are
 reproducible and independent of the ensemble size, and the global RNG is left untouched.
@@ -74,9 +80,54 @@ def build(size: int, overrides: dict | None = None) -> nn.Module:
     return net
 
 
+def tile_starts(n: int, size: int) -> list[int]:
+    """Corners of `size` tiles covering 0..n, abutting; a remainder is covered by one last tile flush with the end."""
+    return sorted(set(range(0, n - size + 1, size)) | {n - size})
+
+
+@torch.no_grad()
+def sample_tiled(net: nn.Module, xu: torch.Tensor, tile: int) -> torch.Tensor:
+    """net.sample with the denoiser run per `tile`² window (pixels; the training crop) of a larger grid.
+
+    xu (1, 9, 1, H, W) in unit scale -> (1, 20, 1, H, W). The backbone runs on the full grid, so every tile is
+    conditioned on rain coming from outside it; one noise field over the latent grid (drawn after the backbone,
+    as net.sample does) and one decode of the assembled latent. DDIM (eta 0) as upstream's ddim_sample; latent
+    pixels covered by two tiles (a remainder) take the mean x0. On a grid of one tile this is net.sample exactly.
+    """
+    if not net.is_ddim_sampling or net.ddim_sampling_eta != 0:
+        raise ValueError("sample_tiled implements DDIM with eta 0 (sampling_steps < the 50 training timesteps)")
+    _, cond = net.backbone(xu)  # (20, C, h, w): the backbone's mean latent per output frame
+    t_out, c, h, w = cond.shape
+    lt = tile * h // xu.shape[-1]  # tile in latent pixels
+    corners = [(i, j) for i in tile_starts(h, lt) for j in tile_starts(w, lt)]
+    cover = torch.zeros(1, 1, 1, h, w, device=cond.device)
+    for i, j in corners:
+        cover[..., i:i + lt, j:j + lt] += 1
+    cond_tiles = torch.cat([cond[:, :, i:i + lt, j:j + lt] for i, j in corners])  # (n * 20, C, lt, lt): b-major
+    z = torch.randn(1, t_out, c, h, w, device=cond.device)
+    times = torch.linspace(-1, net.num_timesteps - 1, steps=net.sampling_timesteps + 1).int().tolist()[::-1]
+    for t, t_next in zip(times[:-1], times[1:], strict=True):
+        zt = torch.cat([z[..., i:i + lt, j:j + lt] for i, j in corners])
+        tt = torch.full((len(corners),), t, device=z.device, dtype=torch.long)
+        x0_tiles = net.model_predictions(zt, tt, cond=cond_tiles, clip_x_start=False, rederive_pred_noise=True)[1]
+        x0 = torch.zeros_like(z)
+        for k, (i, j) in enumerate(corners):
+            x0[..., i:i + lt, j:j + lt] += x0_tiles[k:k + 1]
+        x0 = x0 / cover
+        if t_next < 0:
+            z = x0
+            break
+        eps = net.predict_noise_from_start(z, torch.full((1,), t, device=z.device, dtype=torch.long), x0)
+        a_next = net.alphas_cumprod[t_next]
+        z = x0 * a_next.sqrt() + (1 - a_next).sqrt() * eps
+    y = net.backbone.vae.decode(z.reshape(t_out, c, h, w))
+    return y.reshape(1, t_out, *y.shape[1:])
+
+
 class STLDMForecaster:
-    def __init__(self, net: nn.Module, name: str, n_members: int = 8, sampling_steps: int = 20):
+    def __init__(self, net: nn.Module, name: str, n_members: int = 8, sampling_steps: int = 20, *, tile: int):
         self.net, self.name, self.n_members, self.sampling_steps = net, name, n_members, sampling_steps
+        self.tile = tile  # the training crop: the denoiser's window at scoring time
 
     def predict(self, x: np.ndarray, *, event_id: str, seed: int) -> np.ndarray:
         dev = self.net.device
@@ -88,7 +139,7 @@ class STLDMForecaster:
         for m in range(self.n_members):
             with torch.random.fork_rng(devices=[dev] if dev.type == "cuda" else []), torch.no_grad():
                 torch.manual_seed(member_seed(seed, m))
-                pred, _ = net.sample(xu)
+                pred = sample_tiled(net, xu, self.tile)
             out.append(from_unit(pred[0, :, 0].float()))
         return torch.stack(out).cpu().numpy().astype(np.float32)
 
@@ -134,7 +185,7 @@ class STLDM(nn.Module):
                 "diff": float(diff.detach()), "prior": float(prior.detach())}
 
     def forecaster(self) -> STLDMForecaster:
-        return STLDMForecaster(self.net, self.name, self.n_members, self.sampling_steps)
+        return STLDMForecaster(self.net, self.name, self.n_members, self.sampling_steps, tile=self.cfg.crop)
 
 
 def eval_forecaster(cfg: dict) -> STLDMForecaster:
@@ -162,6 +213,6 @@ def eval_forecaster(cfg: dict) -> STLDMForecaster:
     model.load_state_dict(torch.load(ckpt, map_location="cpu")["model"])
     model.to(cfg.get("device", "cuda:0")).eval()
     f = STLDMForecaster(model.net, cfg.get("name", model.name), int(cfg.get("n_members", 8)),
-                        int(cfg.get("sampling_steps", model.sampling_steps)))
+                        int(cfg.get("sampling_steps", model.sampling_steps)), tile=tcfg.crop)
     f.checkpoint = ckpt
     return f
