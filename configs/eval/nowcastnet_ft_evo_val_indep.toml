@@ -1,0 +1,7 @@
+# NowcastNet fine-tuned on Nha Be, step 1 (evolution network only, M1-05), on val_indep; 8 noise members scored by their PMM (D-32),
+# the checkpoint chosen in runs/nowcastnet_ft_evo/selected.json.
+model = "nowcastnet_ft"
+split = "val_indep"
+train_config = "configs/train/nowcastnet_ft_evo.toml"
+ckpt = "selected"
+out = "runs/eval/nowcastnet_ft_evo/val_indep"

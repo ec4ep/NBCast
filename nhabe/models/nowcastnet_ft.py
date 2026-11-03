@@ -182,3 +182,35 @@ class NowcastNetFT(nn.Module):
         f = NowcastNetZS(pool=1, n_members=self.n_members, chunk=1, model_fn=run, size=size)
         f.name = self.name
         return f
+
+
+def eval_forecaster(cfg: dict, repo: Path | None = None) -> NowcastNetZS:
+    """Forecaster for `nhabe eval` (MODELS["nowcastnet_ft"]), step 1 or step 2. Eval TOML keys: train_config (the
+    run's TOML), ckpt ("selected" by default: runs/<run>/selected.json), n_members (default the run's, 8), name
+    (default: the run), device. Relative paths are taken from the repo; the forecaster carries `checkpoint`, whose
+    sha256 goes into the eval's model_id (C13). The step-2 `init` is not loaded: the checkpoint holds every weight."""
+    import dataclasses
+    import json
+
+    import tomlkit
+
+    from nhabe.paths import REPO
+
+    repo = repo or REPO
+    raw = tomlkit.parse((repo / cfg["train_config"]).read_text()).unwrap()
+    fields = {f.name for f in dataclasses.fields(TrainConfig)}
+    tcfg = TrainConfig(**{k: v for k, v in raw.items() if k in fields})
+    ckpt = cfg.get("ckpt", "selected")
+    if ckpt == "selected":
+        run_dir = repo / "runs" / tcfg.run
+        ckpt = run_dir / f"ckpt_{json.loads((run_dir / 'selected.json').read_text())['chosen']}.pt"
+    ckpt = repo / ckpt
+    args = dict(tcfg.model_args) | {"init": None}
+    if "n_members" in cfg:
+        args["n_members"] = int(cfg["n_members"])
+    model = NowcastNetFT(tcfg, **args)
+    model.load_state_dict(torch.load(ckpt, map_location="cpu")["model"])
+    model.to(cfg.get("device", "cuda:0"))
+    f = model.forecaster(int(cfg.get("size", 512)))
+    f.name, f.checkpoint = cfg.get("name", model.name), ckpt
+    return f

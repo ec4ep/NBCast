@@ -98,3 +98,24 @@ def test_step2_loads_step1_checkpoint(tmp_path):
     torch.save({"model": m.state_dict()}, tmp_path / "ckpt.pt")
     g, _ = make(stage="gan", accum=1, init=str(tmp_path / "ckpt.pt"))
     assert all(torch.equal(v, g.net.state_dict()[k]) for k, v in m.net.state_dict().items())
+
+
+def test_eval_forecaster_scores_the_selected_checkpoint(tmp_path):
+    from nhabe.models.nowcastnet_ft import eval_forecaster
+
+    m, _ = make(stage="gan", accum=1)
+    with torch.no_grad():  # weights that differ from the MRMS ones the constructor loads
+        for p in m.net.gen_dec.parameters():
+            p.add_(0.01)
+    run = tmp_path / "runs" / "ft_gan"
+    run.mkdir(parents=True)
+    torch.save({"model": m.state_dict()}, run / "ckpt_best.pt")
+    (run / "selected.json").write_text('{"chosen": "best"}')
+    (tmp_path / "ft.toml").write_text(f'run = "ft_gan"\nmodel = "nowcastnet_ft"\ncrop = {S}\nbatch_size = 2\n'
+                                      '[model_args]\nstage = "gan"\naccum = 1\ninit = "absent.pt"\n')
+    f = eval_forecaster({"train_config": "ft.toml", "device": "cpu", "size": S, "n_members": 2}, repo=tmp_path)
+    assert f.name == "ft_gan" and f.checkpoint == run / "ckpt_best.pt" and f.n_members == 2
+    m.n_members = 2
+    x = np.random.default_rng(0).gamma(0.5, 4.0, (9, S, S)).astype(np.float32)
+    np.testing.assert_array_equal(f.predict(x, event_id="202108011200", seed=3),
+                                  m.forecaster(S).predict(x, event_id="202108011200", seed=3))

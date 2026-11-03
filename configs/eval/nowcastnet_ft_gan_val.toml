@@ -1,0 +1,7 @@
+# NowcastNet fine-tuned on Nha Be, step 2 (GAN, M1-06), on val; 8 noise members scored by their PMM (D-32),
+# the checkpoint chosen in runs/nowcastnet_ft_gan/selected.json.
+model = "nowcastnet_ft"
+split = "val"
+train_config = "configs/train/nowcastnet_ft_gan.toml"
+ckpt = "selected"
+out = "runs/eval/nowcastnet_ft_gan/val"

@@ -8,8 +8,8 @@
 
 An eval config holds: model, split (val, val_indep, val_events, test, test_indep, test_events), and
 optionally root, manifest, subset ("velocity": C and C-base), clutter_dir ("" = none), region_side, limit,
-out, frozen; trained models add their own keys (model_b: train_config, ckpt, name; stldm also n_members,
-sampling_steps).
+out, frozen; trained models add their own keys (model_b, nowcastnet_ft: train_config, ckpt, name; stldm and
+nowcastnet_ft also n_members; stldm also sampling_steps).
 """
 
 from __future__ import annotations
@@ -35,6 +35,7 @@ from nhabe.forecasters.persistence import Persistence
 from nhabe.forecasters.pysteps_models import PystepsLK, PystepsSPROG, PystepsSTEPS
 from nhabe.models.model_a import eval_forecaster as model_a_forecaster
 from nhabe.models.model_b import eval_forecaster as model_b_forecaster
+from nhabe.models.nowcastnet_ft import eval_forecaster as nowcastnet_ft_forecaster
 from nhabe.models.stldm import eval_forecaster as stldm_forecaster
 from nhabe.paths import DATA_ROOT, REPO, assert_writable
 from nhabe.train.api import TrainConfig
@@ -57,6 +58,7 @@ MODELS = {
     "model_a": model_a_forecaster,
     "model_b": model_b_forecaster,
     "stldm": stldm_forecaster,
+    "nowcastnet_ft": nowcastnet_ft_forecaster,
 }
 
 
