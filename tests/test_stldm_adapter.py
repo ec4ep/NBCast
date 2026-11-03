@@ -145,6 +145,87 @@ def test_denoiser_sees_only_training_size_windows(grid):
     assert seen == [(n * n, 20, 8, 8, 8)] * 2  # 2 DDIM steps, n² latent tiles of 32 / 4 px, 8 channels
 
 
+def finished_run(root, monkeypatch, m):
+    """`m` saved as the finished run runs/stldm_tiny of a repo at `root` (meta.json, selected.json, checkpoint)."""
+    import json
+
+    import nhabe.paths
+
+    run = root / "runs" / "stldm_tiny"
+    run.mkdir(parents=True)
+    torch.save({"model": m.state_dict()}, run / "ckpt_last.pt")
+    (run / "meta.json").write_text(json.dumps({"config": {"crop": 32, "model_args": {"overrides": TINY}}}))
+    (run / "selected.json").write_text('{"chosen": "last"}')
+    monkeypatch.setattr(nhabe.paths, "REPO", root)
+
+
+def test_frozen_vae_is_the_runs_vae(tmp_path, monkeypatch):
+    """A-latent reads the VAE of a finished STLDM run: meta.json (crop, overrides) + the selected checkpoint."""
+    from nhabe.models.stldm import frozen_vae
+
+    m, _ = make(crop=32)
+    finished_run(tmp_path, monkeypatch, m)
+    f = frozen_vae("stldm_tiny", scale=0.5)
+    want = m.net.backbone.vae.state_dict()
+    assert f.c == 8 and f.scale == 0.5 and all(torch.equal(v, f.vae.state_dict()[k]) for k, v in want.items())
+    rain = torch.rand(1, 20, 32, 32) * 30
+    mu, _ = m.net.backbone.vae.encode(to_unit(rain).reshape(20, 1, 32, 32))
+    assert torch.allclose(f.encode(rain), mu.reshape(1, 160, 8, 8) / 0.5)
+
+
+def test_frozen_from_trains_only_the_denoiser_on_the_scaled_latent(tmp_path, monkeypatch):
+    """stldm_s017 (30/10): backbone (VAE + translator) from a finished run, frozen with its BatchNorm statistics;
+    the denoiser learns E(y) / s under the condition hid_mu / s; the forecaster decodes with the same s."""
+    src, _ = make(crop=32)
+    finished_run(tmp_path, monkeypatch, src)
+    m, opt = make(crop=32, frozen_from="stldm_tiny", latent_scale=0.5, p_uncond=0.0)
+    want = src.net.backbone.state_dict()
+    assert all(torch.equal(v, m.net.backbone.state_dict()[k]) for k, v in want.items())
+    opt = {"main": torch.optim.AdamW([p for g in m.param_groups(m.cfg)["main"] for p in g["params"]], lr=1e-3)}
+    assert sum(p.numel() for g in opt["main"].param_groups for p in g["params"]) == sum(
+        p.numel() for p in m.net.diff_unet.parameters())
+    assert not m.net.backbone.training and m.net.diff_unet.training
+    seen = []
+    p_losses = m.net.p_losses
+    m.net.p_losses = lambda z0, t, cond=None: seen.append((z0, cond)) or p_losses(z0, t, cond=cond)
+    b = batch()
+    w = next(m.net.diff_unet.parameters()).clone()
+    logs = m.training_step(b, opt, 0)
+    assert set(logs) == {"loss", "diff"} and np.isfinite(logs["loss"])
+    assert all(torch.equal(v, m.net.backbone.state_dict()[k]) for k, v in want.items())  # buffers too
+    assert not torch.equal(w, next(m.net.diff_unet.parameters()))
+    z0, cond = seen[0]
+    y = to_unit(b["y"])[:, :, None]
+    mu, _ = m.net.backbone.vae.encode(y.flatten(0, 1))
+    assert torch.allclose(z0, mu.reshape(2, 20, 8, 8, 8) / 0.5) and cond.shape == (40, 8, 8, 8)
+    m.p_uncond = 1.0
+    m.training_step(b, opt, 1)
+    assert seen[1][1] is None  # the unconditional share
+    assert m.forecaster().latent_scale == 0.5
+
+
+def test_scaled_sampling_divides_the_condition_and_rescales_the_decode():
+    from nhabe.models.stldm import sample_tiled
+
+    m, _ = make(crop=32)
+    m.eval()
+    net = m.net
+    net.sampling_timesteps, net.is_ddim_sampling = 2, True
+    conds, decoded = [], []
+    # a denoiser that always predicts x0 = 0.3: the sampled latent is then 0.3 exactly
+    net.model_predictions = lambda z, t, cond, **kw: conds.append(cond) or (None, torch.full_like(z, 0.3))
+    decode = net.backbone.vae.decode
+    net.backbone.vae.decode = lambda z: decoded.append(z) or decode(z)
+    xu = to_unit(torch.rand(1, 9, 1, 32, 32, generator=torch.Generator().manual_seed(0)) * 30)
+    torch.manual_seed(1)
+    sample_tiled(net, xu, 32, 0.5)
+    torch.manual_seed(1)
+    _, cond = net.backbone(xu)
+    assert torch.allclose(conds[0], cond / 0.5)
+    # decoded: [the backbone's own mean forecast, sample_tiled's latent, the reference backbone call above]
+    assert torch.allclose(decoded[1], torch.full_like(decoded[1], 0.15))  # s · z
+
+
 def test_tiled_sampling_refuses_ancestral_sampling():
     from nhabe.models.stldm import sample_tiled
 

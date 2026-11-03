@@ -1,0 +1,9 @@
+# STLDM with the latent scale (run stldm_s017, 30/10), the checkpoint chosen on val_indep, 8 members, tiled
+# sampling as D-43 (the forecaster reads latent_scale from the run). D-41: scored on *_indep only.
+model = "stldm"
+split = "val_indep"
+train_config = "configs/train/stldm_s017.toml"
+ckpt = "selected"
+n_members = 8
+sampling_steps = 20  # DDIM steps, the upstream default (D-42: not tuned)
+out = "runs/eval/stldm_s017/val_indep"

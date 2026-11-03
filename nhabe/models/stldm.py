@@ -15,11 +15,17 @@ Differences from the upstream trainer, all on the data side or the shared loop (
 - training crop chosen by measured VRAM (128²: a 256² step does not fit, probe 27/10), cut at random from the
   loader's 256² crop inside `training_step`;
 - scoring on the 512² grid with the diffusion sampled per tile of the training crop (`sample_tiled`, 29/10): the
-  backbone (convolutions only) runs on the full grid and conditions every tile, the initial noise is one field
-  over the grid, and the assembled latent is decoded once. Sampled on the full grid, the denoiser's global
-  operations (mid-block attention over 16x the tokens, GroupNorm statistics over 16x the area) differ from
-  training: the 64k-step run scored CSI(>=1) 0.04 on val_indep and gave half the rain. Upstream trains and samples
-  at one resolution.
+  backbone (convolutions; GroupNorm in the VAE, whose frame-size effect is small: FrameVAE probe 30/10) runs on
+  the full grid and conditions every tile, the initial noise is one field over the grid, and the assembled latent
+  is decoded once. Sampled on the full grid, the denoiser's global operations (mid-block attention over 16x the
+  tokens, GroupNorm statistics over 16x the area) differ from training: the 64k-step run scored CSI(>=1) 0.04 on
+  val_indep and gave half the rain. Upstream trains and samples at one resolution;
+- latent scale (run stldm_s017, 30/10): upstream diffuses the raw VAE latent. Ours has std 0.17, so under the
+  sigmoid schedule only 3 of the 50 timesteps have SNR > 1 (25 for a unit-variance latent) and the denoiser sees
+  almost pure noise at the others. `latent_scale` = s divides the latent seen by the diffusion (target E(y) / s,
+  condition hid_mu / s) and sampling decodes s · z, as Stable Diffusion's scale factor. That run retrains only
+  the denoiser (diffusion loss, 15 % unconditional) on the VAE and translator of the 64k run, frozen
+  (`frozen_from`), whose own losses were flat from ~16k steps.
 
 Ensembles: member m samples with torch seeded by `member_seed(seed, m)` inside a forked RNG, so members are
 reproducible and independent of the ensemble size, and the global RNG is left untouched.
@@ -80,23 +86,91 @@ def build(size: int, overrides: dict | None = None) -> nn.Module:
     return net
 
 
+class FrameVAE(nn.Module):
+    """The STLDM VAE, frozen, applied frame by frame (A-latent, model_a.py): rain mm/h (B, T, H, W) <-> latent
+    (B, T·C, H/4, W/4), frame-major, divided by `scale`. Encoding keeps the posterior mean.
+
+    Its ConvSC layers carry GroupNorm over the whole frame, so the latent depends a little on the frame size; probe
+    30/10 on 6 rainy val_indep cases (truth frames): 512² at once vs 256² tiles vs 128² tiles (its training crop)
+    gave the same reconstruction (CSI >= 10 0.70 / 0.71 / 0.71) and latents 5 % / 9 % apart, so A-latent trains on
+    256² and scores on 512² without tiling. Latent std 0.17 there (-> `scale`)."""
+
+    down = 4
+
+    def __init__(self, vae: nn.Module, scale: float = 1.0):
+        super().__init__()
+        self.vae, self.scale = vae.requires_grad_(False), scale
+        self.c = vae.decoder.readout.in_channels
+        self.train(False)
+
+    def train(self, mode: bool = True) -> FrameVAE:
+        return super().train(False)  # frozen, whatever the stage
+
+    def encode(self, rain: torch.Tensor) -> torch.Tensor:
+        b, t, h, w = rain.shape
+        mu, _ = self.vae.encode(to_unit(rain).reshape(b * t, 1, h, w))
+        return mu.reshape(b, t * self.c, h // self.down, w // self.down) / self.scale
+
+    def decode(self, z: torch.Tensor) -> torch.Tensor:
+        b, tc, h, w = z.shape
+        u = self.vae.decode((z * self.scale).reshape(b * tc // self.c, self.c, h, w))
+        return from_unit(u.reshape(b, tc // self.c, h * self.down, w * self.down))
+
+
+def vae_module(vp: dict) -> nn.Module:
+    if str(THIRD_PARTY) not in sys.path:
+        sys.path.insert(0, str(THIRD_PARTY))
+    from stldm.modules import VAE
+
+    return VAE(C_in=1, hid_S=vp["hid_S"], N_S=vp["N_S"], last_activation=vp["last_activation"])
+
+
+def run_weights(run: str, prefix: str) -> tuple[dict, dict[str, torch.Tensor]]:
+    """(config, tensors under `prefix` with the prefix removed) of a finished STLDM run under runs/: config from
+    its meta.json, weights from the checkpoint named in selected.json (memory-mapped: only these are read)."""
+    import json
+
+    from nhabe.paths import REPO
+
+    run_dir = REPO / "runs" / run
+    config = json.loads((run_dir / "meta.json").read_text())["config"]
+    chosen = json.loads((run_dir / "selected.json").read_text())["chosen"]
+    state = torch.load(run_dir / f"ckpt_{chosen}.pt", map_location="cpu", mmap=True)["model"]
+    return config, {k[len(prefix):]: v for k, v in state.items() if k.startswith(prefix)}
+
+
+def run_backbone(run: str) -> dict[str, torch.Tensor]:
+    """State dict of the backbone (VAE + translator) of a finished STLDM run (`frozen_from`)."""
+    return run_weights(run, "net.backbone.")[1]
+
+
+def frozen_vae(run: str, scale: float = 1.0) -> FrameVAE:
+    """The VAE of a finished STLDM run under runs/, its architecture from the run's config."""
+    config, state = run_weights(run, "net.backbone.vae.")
+    vae = vae_module(model_config(config["crop"], config["model_args"].get("overrides"))["vp_param"])
+    vae.load_state_dict(state)  # copies out of the memory map
+    return FrameVAE(vae, scale)
+
+
 def tile_starts(n: int, size: int) -> list[int]:
     """Corners of `size` tiles covering 0..n, abutting; a remainder is covered by one last tile flush with the end."""
     return sorted(set(range(0, n - size + 1, size)) | {n - size})
 
 
 @torch.no_grad()
-def sample_tiled(net: nn.Module, xu: torch.Tensor, tile: int) -> torch.Tensor:
+def sample_tiled(net: nn.Module, xu: torch.Tensor, tile: int, scale: float = 1.0) -> torch.Tensor:
     """net.sample with the denoiser run per `tile`² window (pixels; the training crop) of a larger grid.
 
     xu (1, 9, 1, H, W) in unit scale -> (1, 20, 1, H, W). The backbone runs on the full grid, so every tile is
     conditioned on rain coming from outside it; one noise field over the latent grid (drawn after the backbone,
     as net.sample does) and one decode of the assembled latent. DDIM (eta 0) as upstream's ddim_sample; latent
     pixels covered by two tiles (a remainder) take the mean x0. On a grid of one tile this is net.sample exactly.
+    `scale`: the diffusion works on latent / scale (condition included), the decoder gets scale · z.
     """
     if not net.is_ddim_sampling or net.ddim_sampling_eta != 0:
         raise ValueError("sample_tiled implements DDIM with eta 0 (sampling_steps < the 50 training timesteps)")
     _, cond = net.backbone(xu)  # (20, C, h, w): the backbone's mean latent per output frame
+    cond = cond / scale
     t_out, c, h, w = cond.shape
     lt = tile * h // xu.shape[-1]  # tile in latent pixels
     corners = [(i, j) for i in tile_starts(h, lt) for j in tile_starts(w, lt)]
@@ -120,14 +194,16 @@ def sample_tiled(net: nn.Module, xu: torch.Tensor, tile: int) -> torch.Tensor:
         eps = net.predict_noise_from_start(z, torch.full((1,), t, device=z.device, dtype=torch.long), x0)
         a_next = net.alphas_cumprod[t_next]
         z = x0 * a_next.sqrt() + (1 - a_next).sqrt() * eps
-    y = net.backbone.vae.decode(z.reshape(t_out, c, h, w))
+    y = net.backbone.vae.decode(z.reshape(t_out, c, h, w) * scale)
     return y.reshape(1, t_out, *y.shape[1:])
 
 
 class STLDMForecaster:
-    def __init__(self, net: nn.Module, name: str, n_members: int = 8, sampling_steps: int = 20, *, tile: int):
+    def __init__(self, net: nn.Module, name: str, n_members: int = 8, sampling_steps: int = 20, *, tile: int,
+                 latent_scale: float = 1.0):
         self.net, self.name, self.n_members, self.sampling_steps = net, name, n_members, sampling_steps
         self.tile = tile  # the training crop: the denoiser's window at scoring time
+        self.latent_scale = latent_scale
 
     def predict(self, x: np.ndarray, *, event_id: str, seed: int) -> np.ndarray:
         dev = self.net.device
@@ -139,7 +215,7 @@ class STLDMForecaster:
         for m in range(self.n_members):
             with torch.random.fork_rng(devices=[dev] if dev.type == "cuda" else []), torch.no_grad():
                 torch.manual_seed(member_seed(seed, m))
-                pred = sample_tiled(net, xu, self.tile)
+                pred = sample_tiled(net, xu, self.tile, self.latent_scale)
             out.append(from_unit(pred[0, :, 0].float()))
         return torch.stack(out).cpu().numpy().astype(np.float32)
 
@@ -149,14 +225,31 @@ class STLDM(nn.Module):
     select_split = "val_indep"
 
     def __init__(self, cfg: TrainConfig, *, accum: int = 1, n_members: int = 8, sampling_steps: int = 20,
-                 overrides: dict | None = None):
+                 overrides: dict | None = None, latent_scale: float = 1.0, frozen_from: str | None = None,
+                 p_uncond: float = 0.15):
+        """latent_scale: the diffusion's latent is divided by it (see the module docstring). frozen_from: a
+        finished STLDM run under runs/ whose backbone (VAE + translator, selected checkpoint) is loaded and frozen;
+        only the denoiser then trains, on the diffusion loss alone, unconditional with probability p_uncond
+        (upstream's 15 %)."""
         super().__init__()
         self.name, self.cfg, self.accum = cfg.run, cfg, accum
         self.n_members, self.sampling_steps = n_members, sampling_steps
+        self.latent_scale, self.frozen, self.p_uncond = latent_scale, frozen_from is not None, p_uncond
         self.net = build(cfg.crop, overrides)
+        if frozen_from:
+            self.net.backbone.load_state_dict(run_backbone(frozen_from))
+            self.net.backbone.requires_grad_(False)
+            self.train()
+
+    def train(self, mode: bool = True) -> STLDM:
+        super().train(mode)
+        if self.frozen:
+            self.net.backbone.eval()  # the translator's BatchNorm keeps the 64k run's statistics
+        return self
 
     def param_groups(self, cfg: TrainConfig) -> dict[str, list[dict]]:
-        return {"main": [{"params": list(self.net.parameters())}]}
+        net = self.net.diff_unet if self.frozen else self.net
+        return {"main": [{"params": list(net.parameters())}]}
 
     def sub_crop(self, t: torch.Tensor, step: int) -> torch.Tensor:
         """A `cfg.crop`² window of each sample, same place for every frame, drawn by a generator seeded with
@@ -173,19 +266,38 @@ class STLDM(nn.Module):
                       step: int) -> dict[str, float]:
         x = to_unit(self.sub_crop(batch["x"], step))[:, :, None]
         y = to_unit(self.sub_crop(batch["y"], step))[:, :, None]
-        recon, mu, diff, prior = self.net.compute_loss(x, y)
-        loss = (recon + mu + diff + prior).float()
+        if self.frozen:
+            diff = self.diffusion_loss(x, y)
+            loss = diff.float()
+            logs = {"diff": float(diff.detach())}
+        else:
+            recon, mu, diff, prior = self.net.compute_loss(x, y)
+            loss = (recon + mu + diff + prior).float()
+            logs = {"recon": float(recon.detach()), "mu": float(mu.detach()), "diff": float(diff.detach()),
+                    "prior": float(prior.detach())}
         (loss / self.accum).backward()
         if (step + 1) % self.accum == 0:
             if self.cfg.clip_grad:
                 torch.nn.utils.clip_grad_norm_(self.net.parameters(), self.cfg.clip_grad)
             opt["main"].step()
             opt["main"].zero_grad(set_to_none=True)
-        return {"loss": float(loss.detach()), "recon": float(recon.detach()), "mu": float(mu.detach()),
-                "diff": float(diff.detach()), "prior": float(prior.detach())}
+        return {"loss": float(loss.detach()), **logs}
+
+    def diffusion_loss(self, x: torch.Tensor, y: torch.Tensor) -> torch.Tensor:
+        """Upstream compute_loss's diffusion term on the frozen backbone, latent / latent_scale: x (B, 9, 1, h, w),
+        y (B, 20, 1, h, w) in unit scale."""
+        net, b = self.net, y.shape[0]
+        with torch.no_grad():
+            _, cond = net.backbone(x)  # (B * 20, C, h', w'), the translator's mean latent
+            z0, _ = net.backbone.vae.encode(y.flatten(0, 1))
+        z0 = z0.reshape(b, y.shape[1], *z0.shape[1:]) / self.latent_scale
+        t = torch.randint(0, net.num_timesteps, (b,), device=y.device)
+        uncond = bool(torch.rand(()) < self.p_uncond)  # per batch, as upstream
+        return net.p_losses(z0, t, cond=None if uncond else cond / self.latent_scale)
 
     def forecaster(self) -> STLDMForecaster:
-        return STLDMForecaster(self.net, self.name, self.n_members, self.sampling_steps, tile=self.cfg.crop)
+        return STLDMForecaster(self.net, self.name, self.n_members, self.sampling_steps, tile=self.cfg.crop,
+                               latent_scale=self.latent_scale)
 
 
 def eval_forecaster(cfg: dict) -> STLDMForecaster:
@@ -213,6 +325,7 @@ def eval_forecaster(cfg: dict) -> STLDMForecaster:
     model.load_state_dict(torch.load(ckpt, map_location="cpu")["model"])
     model.to(cfg.get("device", "cuda:0")).eval()
     f = STLDMForecaster(model.net, cfg.get("name", model.name), int(cfg.get("n_members", 8)),
-                        int(cfg.get("sampling_steps", model.sampling_steps)), tile=tcfg.crop)
+                        int(cfg.get("sampling_steps", model.sampling_steps)), tile=tcfg.crop,
+                        latent_scale=model.latent_scale)
     f.checkpoint = ckpt
     return f

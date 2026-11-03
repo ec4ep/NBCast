@@ -1,0 +1,28 @@
+# STLDM with the latent scale (30/10, user): the denoiser retrained from scratch on latent / 0.17, on the VAE and
+# translator of the 64k run `stldm`, frozen (`frozen_from`); diffusion loss only, 15 % unconditional (upstream).
+# Why: the raw latent has std 0.17, so only 3 of the 50 timesteps of the sigmoid schedule have SNR > 1 (25 for a
+# unit-variance latent); see nhabe/models/stldm.py. runs/stldm stays as it was.
+# Budget: STLDM's 12 GPU-hours (D-27) minus the 9.49 h wall time of `stldm` (selected.json "hours": training,
+# in-loop validations and final choice, the accounting of every run) = 2.5 h (max_hours; Handoff 30/10). No validation in the
+# loop (all of it to training; the losses are logged); the final scoring of the last checkpoint on val_indep with
+# 1 member (~41 min) is the reserve. max_steps is set high so the time cap binds and the cosine follows it.
+# Batch 2 x accum 2 = the upstream batch of 4, as `stldm`. Eval: configs/eval/stldm_s017_val_indep.toml.
+run = "stldm_s017"
+model = "stldm"
+lr = 1e-4  # upstream AdamW 1e-4
+weight_decay = 0.01
+batch_size = 2
+crop = 128
+max_steps = 200000
+max_hours = 2.5  # 12 - 9.49 (stldm/selected.json hours); ~1.75 h of training after the reserve
+final_reserve_h = 0.75
+val_every = 1000000000  # none in the loop
+log_every = 50
+seed = 0
+
+[model_args]
+accum = 2
+n_members = 1  # the final scoring in the loop; the eval sets its own (8)
+sampling_steps = 20  # DDIM steps, as upstream (D-42)
+latent_scale = 0.17  # the latent std of the truth frames, rainy val_indep cases (FrameVAE probe 30/10)
+frozen_from = "stldm"  # VAE + translator of the 64k run, frozen
