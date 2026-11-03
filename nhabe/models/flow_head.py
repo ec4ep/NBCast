@@ -104,9 +104,13 @@ class FlowHead(nn.Module):
         return self.out(h)
 
 
-def cfm_loss(head: nn.Module, r: torch.Tensor, cond: torch.Tensor, mask: torch.Tensor) -> torch.Tensor:
+def cfm_loss(head: nn.Module, r: torch.Tensor, cond: torch.Tensor, mask: torch.Tensor,
+             weight: torch.Tensor | None = None) -> torch.Tensor:
     """Masked MSE between G(z_t, t, c) and r − ε, averaged over the pixels in `mask` (bool (B, 20, H, W)).
-    Pixels outside the mask contribute nothing, whatever r holds there. Returns float32 (safe under bf16)."""
+    Pixels outside the mask contribute nothing, whatever r holds there. Returns float32 (safe under bf16).
+    weight (same shape): per-pixel weights, divided by the pixel count as B1's weighted_l1. A weight taken from
+    the truth tilts what the head samples toward heavier rain (roughly density ∝ w · p), as B1's weight tilts B's
+    median."""
     if mask.dtype != torch.bool:
         raise TypeError(f"mask must be bool, got {mask.dtype}")
     b = r.shape[0]
@@ -116,7 +120,8 @@ def cfm_loss(head: nn.Module, r: torch.Tensor, cond: torch.Tensor, mask: torch.T
     z_t = (1 - tt) * eps + tt * r.float()
     v = head(z_t, t, cond).float()
     m = mask.float()
-    return (((v - (r.float() - eps)) ** 2) * m).sum() / m.sum().clamp_min(1)
+    w = m if weight is None else m * weight.float()
+    return (((v - (r.float() - eps)) ** 2) * w).sum() / m.sum().clamp_min(1)
 
 
 def member_seed(seed: int, member: int) -> int:
@@ -131,15 +136,17 @@ def member_noise(member: int, seed: int, shape: Sequence[int]) -> torch.Tensor:
 
 
 @torch.no_grad()
-def sample(head: nn.Module, cond: torch.Tensor, *, k: int = 8, members: Sequence[int], seed: int) -> torch.Tensor:
-    """K-step Euler from t = 0 to 1 for each member -> residuals (len(members), B, 20, H, W)."""
+def sample(head: nn.Module, cond: torch.Tensor, *, k: int = 8, members: Sequence[int], seed: int,
+           tau: float = 1.0) -> torch.Tensor:
+    """K-step Euler from t = 0 to 1 for each member -> residuals (len(members), B, 20, H, W).
+    tau: sampling temperature, z = τ·ε at t = 0 (Glow's T); 1 samples the learned flow as trained."""
     if k < 1:
         raise ValueError("k must be >= 1")
     b, _, h, w = cond.shape
     t_out = getattr(head, "t_out", T_OUT)
     out = []
     for m in members:
-        z = member_noise(m, seed, (b, t_out, h, w)).to(cond.device, cond.dtype)
+        z = (tau * member_noise(m, seed, (b, t_out, h, w))).to(cond.device, cond.dtype)
         for i in range(k):
             t = torch.full((b,), i / k, device=cond.device, dtype=cond.dtype)
             z = z + head(z, t, cond).to(z.dtype) / k

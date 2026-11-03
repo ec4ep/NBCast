@@ -1,0 +1,23 @@
+# Smoke of model A stage 1: VRAM and s/iter before a_head (29/10). Not reported.
+# Model a stage 1 (M3-02/M3-03): FlowHead on the frozen B, conditional flow matching (D-05, ADR-0005).
+# b_run = the selected B run (M2-05); A rebuilds it from runs/<b_run>/meta.json and selected.json.
+# 4 of the 12 GPU-hours of the A run (D-27); batch and crop to be confirmed by the probe (VRAM <= 10.5 GB).
+run = "a_head_smoke"
+model = "model_a"
+lr = 2e-4
+weight_decay = 0.0
+batch_size = 2
+crop = 256
+max_steps = 60
+max_hours = 1.0
+final_reserve_h = 0.3
+val_every = 50
+val_limit = 8
+log_every = 50
+
+[model_args]
+b_run = "b4"  # B = B4 on B1, seed 0 (29/10)
+stage = "head"
+prior_cond = true
+k = 8
+n_members = 8

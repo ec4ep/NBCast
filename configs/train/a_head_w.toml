@@ -1,0 +1,27 @@
+# A head with the rain-weighted flow-matching loss (D-47 follow-up, 02/11): w = min(24, 1 + y) per pixel on the CFM
+# error, the same tilt as B1's weighted L1 (nhabe/models/flow_head.cfm_loss). Why: a_head (unweighted) erased heavy rain
+# (val_indep P 0.014 < B4 0.035, bias>=10 0.19), and no sampling temperature tau in {0.5, 0.7, 0.85} or K = 32 brought
+# P near B on the 8-case screen (~/nhabe-dev/diag/a_temp.log). Everything else as a_head.toml.
+# Model a stage 1 (M3-02/M3-03): FlowHead on the frozen B, conditional flow matching (D-05, ADR-0005).
+# b_run = the selected B run (M2-05); A rebuilds it from runs/<b_run>/meta.json and selected.json.
+# 4 of the 12 GPU-hours of the A run (D-27); batch and crop to be confirmed by the probe (VRAM <= 10.5 GB).
+run = "a_head_w"
+model = "model_a"
+lr = 2e-4
+weight_decay = 0.0
+batch_size = 2
+crop = 256
+max_steps = 20000
+max_hours = 4.0
+final_reserve_h = 1.0  # best + last on val_indep, ~30 min each
+val_every = 10000  # 30/10: one A validation (M = 8, K = 8, 512²) takes ~30 min on val_indep
+log_every = 50
+
+[model_args]
+fm_weight = true  # 02/11
+select_split = "val_indep"  # final best-vs-last choice on val_indep, as STLDM (D-41); user 30/10
+b_run = "b4"  # B = B4 on B1, seed 0 (29/10)
+stage = "head"
+prior_cond = true
+k = 8
+n_members = 8

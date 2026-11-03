@@ -8,13 +8,14 @@ batch_size = 2
 crop = 256
 max_steps = 30000
 max_hours = 8.0
-final_reserve_h = 2.5
-val_every = 5000
+final_reserve_h = 1.25  # best + last on val_indep, ~30 min each
+val_every = 10000  # 30/10: one A validation (M = 8, K = 8, 512²) takes ~30 min on val_indep
 log_every = 50
 
 [model_args]
-b_run = "b"
-init = "runs/a_head/ckpt_best.pt"
+select_split = "val_indep"  # final best-vs-last choice on val_indep, as STLDM (D-41); user 30/10
+b_run = "b4"  # B = B4 on B1, seed 0 (29/10)
+init = "runs/a_head/selected"  # the checkpoint a_head chose (resolve_init, 30/10)
 stage = "joint"
 lam_fm = 1.0
 prior_cond = true

@@ -1,0 +1,10 @@
+# A head with the weighted FM loss capped at 8 (configs/train/a_head_w8.toml), same diagnostic eval as a_head.
+model = "model_a"
+split = "val_indep"
+name = "a_head_w8"
+train_config = "configs/train/a_head_w8.toml"
+ckpt = "selected"
+k = 8
+n_members = 8
+out = "runs/eval/a_head_w8/val_indep"
+groups = "runs/lifecycle/val_indep_stagehour.json"

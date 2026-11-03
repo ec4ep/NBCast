@@ -9,12 +9,13 @@ batch_size = 2
 crop = 256
 max_steps = 20000
 max_hours = 4.0
-final_reserve_h = 1.0
-val_every = 4000
+final_reserve_h = 1.0  # best + last on val_indep, ~30 min each
+val_every = 10000  # 30/10: one A validation (M = 8, K = 8, 512²) takes ~30 min on val_indep
 log_every = 50
 
 [model_args]
-b_run = "b"
+select_split = "val_indep"  # final best-vs-last choice on val_indep, as STLDM (D-41); user 30/10
+b_run = "b4"  # B = B4 on B1, seed 0 (29/10)
 stage = "head"
 prior_cond = false
 k = 8

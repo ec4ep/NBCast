@@ -1,0 +1,12 @@
+# Diagnostic 30/10 (user): the A head stage (a_head_v2) scored val P 0.014 on val_indep in its training loop, below
+# its own B4 (0.035). Full metrics (bias, FAR, pooled CSI, CRPS, ensemble scores) and the stage x time groups, to
+# tell a sampling/residual problem from scattered false alarms. Not a reported row.
+model = "model_a"
+split = "val_indep"
+name = "a_head"
+train_config = "configs/train/a_head.toml"
+ckpt = "selected"
+k = 8
+n_members = 8
+out = "runs/eval/a_head/val_indep"
+groups = "runs/lifecycle/val_indep_stagehour.json"

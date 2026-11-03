@@ -27,6 +27,20 @@ def test_oracle_velocity_reaches_r(k):
     assert out.shape == (2, 2, 20, 8, 8) and torch.allclose(out, r.expand_as(out), atol=1e-10)
 
 
+def test_tau_scales_the_starting_noise():
+    class Still(nn.Module):
+        t_out = 20
+
+        def forward(self, z, t, cond):
+            return torch.zeros_like(z)
+
+    cond = torch.zeros(1, 3, 8, 8)
+    eps = sample(Still(), cond, k=2, members=[0, 1], seed=4)
+    assert torch.equal(eps[1, 0], member_noise(1, 4, (1, 20, 8, 8))[0])
+    assert torch.allclose(sample(Still(), cond, k=2, members=[0, 1], seed=4, tau=0.7), 0.7 * eps)
+    assert not sample(Still(), cond, k=2, members=[0], seed=4, tau=0.0).any()
+
+
 def test_member_noise_is_shared_across_ensemble_sizes_and_seeded():
     head = FlowHead(c_cond=3, base=8, mults=(1, 2))
     cond = torch.randn(1, 3, 16, 16)
@@ -85,6 +99,25 @@ def test_loss_ignores_values_outside_the_mask():
     assert a.dtype == torch.float32 and torch.equal(a, b)
     with pytest.raises(TypeError):
         cfm_loss(head, r, cond, mask.to(torch.uint8))
+
+
+def test_weight_scales_each_pixel_over_the_unweighted_pixel_count():
+    head = FlowHead(c_cond=1, base=8, mults=(1, 2))
+    cond, r = torch.randn(2, 1, 16, 16), torch.randn(2, 20, 16, 16)
+    mask = torch.ones_like(r, dtype=torch.bool)
+    losses = []
+    for w in (None, torch.ones_like(r), torch.full_like(r, 3.0)):
+        torch.manual_seed(1)
+        losses.append(cfm_loss(head, r, cond, mask, w))
+    assert torch.equal(losses[0], losses[1]) and torch.allclose(losses[2], 3 * losses[0])
+    half = torch.zeros_like(r)
+    half[..., :8] = 2.0  # weight 2 on half the pixels = half-mask loss, still divided by every pixel
+    left = mask.clone()
+    left[..., 8:] = False
+    torch.manual_seed(1)
+    a = cfm_loss(head, r, cond, mask, half)
+    torch.manual_seed(1)
+    assert torch.allclose(a, cfm_loss(head, r, cond, left))
 
 
 def test_runs_under_bf16_autocast():

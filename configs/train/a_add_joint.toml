@@ -1,0 +1,24 @@
+# Model A-add stage 2 (D-27 cut restored 29/10): L_B + lam_fm * L_FM from the stage-1 run (SPEC §7.5).
+# init = the checkpoint named in runs/a_add_head/selected.json; 8 of the 12 GPU-hours (D-27).
+run = "a_add_joint"
+model = "model_a"
+lr = 1e-4
+weight_decay = 0.0
+batch_size = 2
+crop = 256
+max_steps = 30000
+max_hours = 8.0
+final_reserve_h = 1.25  # best + last on val_indep, ~30 min each
+val_every = 10000  # 30/10: one A validation (M = 8, K = 8, 512²) takes ~30 min on val_indep
+log_every = 50
+
+[model_args]
+select_split = "val_indep"  # final best-vs-last choice on val_indep, as STLDM (D-41); user 30/10
+b_run = "b4"  # B = B4 on B1, seed 0 (29/10)
+init = "runs/a_add_head/selected"  # the checkpoint a_add_head chose (resolve_init, 30/10)
+stage = "joint"
+lam_fm = 1.0
+prior_cond = false
+past_cond = false  # A-add (SPEC §7.5): the head sees only T(ŷ_B); compared with A, same budget as A-noprior
+k = 8
+n_members = 8

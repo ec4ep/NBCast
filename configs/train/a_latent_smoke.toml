@@ -1,0 +1,25 @@
+# Smoke of A-latent: VRAM and s/iter before a_latent_head / a_latent_joint (30/10). Not reported.
+# Stage "joint" from a random head, the heavier stage: gradients reach B through the frozen VAE encoder of E(ŷ_B);
+# the validation at step 50 decodes 8 members at 512² per case.
+run = "a_latent_smoke"
+model = "model_a"
+lr = 1e-4
+weight_decay = 0.0
+batch_size = 2
+crop = 256
+max_steps = 60
+max_hours = 1.0
+final_reserve_h = 0.3
+val_every = 50
+val_limit = 8
+log_every = 50
+
+[model_args]
+b_run = "b4"  # B = B4 on B1, seed 0 (29/10)
+stage = "joint"
+lam_fm = 1.0
+prior_cond = true
+latent = "stldm"
+latent_scale = 0.17
+k = 8
+n_members = 8

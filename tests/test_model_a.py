@@ -57,6 +57,82 @@ def test_conditioning_channels():
         mv.cond(b["x"], parts, None)
 
 
+def test_a_add_conditions_on_b_only_and_trains_both_stages():
+    """A-add (SPEC §7.5): no past frames, no prior; the residual is still added onto T(ŷ_B)."""
+    m, opt = make(past_cond=False, prior_cond=False)
+    assert m.head.c_cond == 20
+    b = batch()
+    with torch.no_grad():
+        parts = m.b.forward_parts(b["x"])
+    assert torch.equal(m.cond(b["x"], parts), parts["pred_t"].float().clamp(min=0))
+    assert np.isfinite(m.training_step(b, opt, 0)["loss"])
+    mj, opt = make(past_cond=False, prior_cond=False, stage="joint")
+    assert {"loss", "loss_fm", "loss_pixel"} <= set(mj.training_step(b, opt, 0))
+    m.eval()
+    y = m.predict_members(b["x"][:1], members=range(2), seed=0, k=2)
+    assert y.shape == (2, 1, 20, S, S) and (y >= 0).all()
+
+
+def tiny_vae(scale=0.5):
+    from nhabe.models.stldm import FrameVAE, vae_module
+
+    torch.manual_seed(0)
+    return FrameVAE(vae_module({"hid_S": 4, "N_S": 4, "last_activation": "sigmoid"}), scale)
+
+
+def test_frame_vae_is_frozen_and_frame_major():
+    v = tiny_vae()
+    rain = batch()["y"]
+    z = v.encode(rain)
+    assert z.shape == (2, 20 * 4, S // 4, S // 4) and not any(p.requires_grad for p in v.parameters())
+    assert torch.allclose(z[:, 8:12], v.encode(rain[:, 2:3]), atol=1e-6)  # frame 2 -> channels 8..11
+    y = v.decode(z)
+    assert y.shape == rain.shape and (y >= 0).all() and (y <= 128).all()
+    v.train()
+    assert not v.training
+
+
+def test_a_latent_learns_the_latent_residual_and_decodes_members():
+    """A-latent: the head works on E(y) − E(ŷ_B) over 20 × C latent channels; members are decoded to mm/h."""
+    m, opt = make(vae=tiny_vae())
+    assert (m.head.t_out, m.head.c_cond) == (80, 9 + 80)  # [pool T(x), E(ŷ_B)]; no prior in the tiny B
+    vae0 = {k: v.clone() for k, v in m.vae.state_dict().items()}
+    b = batch()
+    b["mask"][0, 3, 5, 6] = False  # one pixel out: latent (1, 1) of frame 3 drops out, for its 4 channels only
+    lm = m.latent_mask(b["mask"])
+    assert lm.shape == (2, 80, S // 4, S // 4) and (~lm).sum() == 4 and not lm[0, 12:16, 1, 1].any()
+    h0 = [p.clone() for p in m.head.parameters()]
+    assert np.isfinite(m.training_step(b, opt, 0)["loss"]) and not m.vae.training
+    assert any(not torch.equal(a, p) for a, p in zip(h0, m.head.parameters(), strict=True))
+    assert all(torch.equal(v, m.vae.state_dict()[k]) for k, v in vae0.items())
+    mj, opt = make(vae=tiny_vae(), stage="joint")
+    w = next(mj.b.net.parameters()).clone()
+    assert {"loss", "loss_fm", "loss_pixel"} <= set(mj.training_step(b, opt, 0))
+    assert not torch.equal(w, next(mj.b.net.parameters()))
+    m.eval()
+    y = m.predict_members(b["x"][:1], members=range(2), seed=0, k=2)
+    assert y.shape == (2, 1, 20, S, S) and (y >= 0).all() and not torch.equal(y[0], y[1])
+    with pytest.raises(ValueError, match="velocity"):
+        make(vae=tiny_vae(), velocity=True)
+
+
+def test_fm_weight_is_b1s_rain_weight_pooled_for_a_latent(monkeypatch):
+    import nhabe.models.model_a as model_a
+
+    seen = []
+    real = model_a.cfm_loss
+    monkeypatch.setattr(model_a, "cfm_loss", lambda *a: seen.append(a[4]) or real(*a))
+    b = batch()
+    b["y"][0, 0, 0, 0] = 40.0  # above the cap
+    for kw in ({}, {"fm_weight": True}, {"fm_weight": True, "vae": tiny_vae()}):
+        m, opt = make(**kw)
+        assert np.isfinite(m.training_step(b, opt, 0)["loss"])
+    none, w, wl = seen
+    assert none is None and torch.equal(w, torch.clamp(1 + b["y"], max=24.0)) and w[0, 0, 0, 0] == 24
+    assert wl.shape == (2, 80, S // 4, S // 4) and wl[0, :4, 0, 0].eq(24).all()  # frame 0's 4 latent channels
+    assert torch.equal(wl[:, 4:8], torch.nn.functional.max_pool2d(w[:, 1:2], 4).expand(-1, 4, -1, -1))
+
+
 def test_zero_head_gives_b_plus_noise_and_members_are_shared():
     m, _ = make()
     m.eval()
@@ -84,6 +160,12 @@ def test_forecaster_contract_and_velocity_requirement():
 def test_bad_stage_is_refused():
     with pytest.raises(ValueError):
         ModelA(cfg(), b_args=TINY_B, stage="frozen")
+
+
+def test_select_split_is_read_by_the_training_loop():
+    assert make()[0].select_split == "val" and make(select_split="val_indep")[0].select_split == "val_indep"
+    with pytest.raises(ValueError, match="select_split"):
+        make(select_split="test")
 
 
 def test_joint_stage_trains_b_and_head():
@@ -135,8 +217,14 @@ def test_b_is_rebuilt_from_its_run_and_scored_through_eval(tmp_path):
                          "device": "cpu", "name": "a_k2_m2"})
     x = (np.random.default_rng(1).random((9, S, S)) * 5).astype(np.float32)
     y = f.predict(x, event_id="e", seed=0)
-    assert f.name == "a_k2_m2" and y.shape == (2, 20, S, S)
+    assert f.name == "a_k2_m2" and y.shape == (2, 20, S, S) and f.tau == 1.0
     assert f.checkpoint == tmp_path / "a.pt"  # absolute paths pass through REPO / path unchanged
+    ft = eval_forecaster({"train_config": str(train_cfg), "ckpt": str(tmp_path / "a.pt"), "k": 2, "n_members": 2,
+                          "device": "cpu", "tau": 0.7})  # the eval TOML sets the temperature, no retrain
+    xt = torch.from_numpy(x)[None]
+    with torch.no_grad():
+        want = ft.model.predict_members(xt, members=range(2), seed=0, k=2, tau=0.7)[:, 0].numpy()
+    assert ft.tau == 0.7 and np.allclose(ft.predict(x, event_id="e", seed=0), want) and not np.allclose(want, y)
 
 
 def test_ablation_grid_configs(tmp_path):
@@ -189,3 +277,37 @@ def test_b_overrides_build_a_velocity_b_without_the_b_checkpoint(tmp_path):
     args, _ = b_run_args(run)
     c = ModelA(cfg(), b_args=args, b_ckpt=None, head_args=TINY_HEAD, velocity=True, b_overrides={"velocity": True})
     assert c.b.velocity and c.head.c_cond == 29 + 13
+
+
+def test_init_selected_resolves_to_the_chosen_checkpoint(tmp_path):
+    from nhabe.models.model_a import resolve_init
+
+    run = tmp_path / "a_head"
+    run.mkdir()
+    (run / "selected.json").write_text('{"chosen": "last"}')
+    assert resolve_init(str(run / "selected")) == str(run / "ckpt_last.pt")
+    assert resolve_init("runs/a_head/ckpt_best.pt") == "runs/a_head/ckpt_best.pt"  # explicit paths unchanged
+
+
+def test_init_selected_is_taken_from_the_repo_when_relative(tmp_path, monkeypatch):
+    import nhabe.paths
+    from nhabe.models.model_a import resolve_init
+
+    (tmp_path / "runs" / "a_head").mkdir(parents=True)
+    (tmp_path / "runs" / "a_head" / "selected.json").write_text('{"chosen": "best"}')
+    monkeypatch.setattr(nhabe.paths, "REPO", tmp_path)
+    assert resolve_init("runs/a_head/selected") == str(tmp_path / "runs" / "a_head" / "ckpt_best.pt")
+
+
+def test_fm_weight_max_caps_the_rain_weight(monkeypatch):
+    import nhabe.models.model_a as model_a
+
+    seen = []
+    real = model_a.cfm_loss
+    monkeypatch.setattr(model_a, "cfm_loss", lambda *a: seen.append(a[4]) or real(*a))
+    b = batch()
+    b["y"][0, 0, 0, 0] = 40.0
+    m, opt = make(fm_weight=True, fm_weight_max=8.0)
+    m.training_step(b, opt, 0)
+    assert torch.equal(seen[0], torch.clamp(1 + b["y"], max=8.0)) and seen[0].max() == 8
+
