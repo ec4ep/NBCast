@@ -1,0 +1,7 @@
+# B0 seed 2 (configs/train/b0_seed2.toml, D-44/D-45), the checkpoint chosen on all val cases
+# (runs/b0_seed2/selected.json), full metrics.
+model = "model_b"
+split = "val_indep"
+train_config = "configs/train/b0_seed2.toml"
+ckpt = "selected"
+out = "runs/eval/b0_seed2/val_indep"

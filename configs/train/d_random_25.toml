@@ -1,3 +1,5 @@
+# GPU host (D-49, 02/11: moved back from the laptop, too slow there; the laptop's 25 % runs reached
+# 5554 / ~7667 steps, unequal, and stay as reference only). Settings as on the host: b4.toml / D-27.
 # Axis D (D-01, SPEC S7): B = B4 on B1 with the evolution prior initialised at random ("from scratch"),
 # trained on 25 % of the train days; everything else as configs/train/b4.toml (on B1, which won B1 vs B2 on 27/10).
 # Budget: 6 h cap (D-27) minus 3 h for the best-vs-last choice on all val (~1.5 s/case) leaves ~3 h of
@@ -9,7 +11,7 @@ weight_decay = 0.05
 batch_size = 2
 crop = 256
 max_steps = 10000  # (6 - 3 reserve - ~0.3 h validation) h at ~0.9 s/iter (b4_smoke_v3), with margin
-max_hours = 6.0  # D-27: 6 GPU-hours per axis-D run
+max_hours = 6.0
 final_reserve_h = 3.0
 val_every = 5000
 log_every = 50

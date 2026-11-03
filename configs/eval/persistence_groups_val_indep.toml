@@ -1,0 +1,5 @@
+# Persistence on val_indep with the stage x local-time groups (diagnostic 30/10): reference for B4's grouped bias.
+model = "persistence"
+split = "val_indep"
+groups = "runs/lifecycle/val_indep_stagehour.json"  # diagnostic 30/10
+out = "runs/eval/persistence_groups/val_indep"

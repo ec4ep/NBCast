@@ -1,0 +1,30 @@
+# B2-FACL = B1 + facl x FACL (D-45: the loss row cut at D-27, restored 29/10): FACL of Yan et al. (NeurIPS 2024),
+# the authors' FAL/FCL random schedule (FCL first, pure FAL over the last alpha = 0.1 of the steps), added to the
+# weighted L1 like PCPSD in B2 (nhabe/models/losses.py). Weight 0.005 from the gradient probe on the selected B1
+# (runs/pcpsd_probe/b1_step45000_facl.json, 32 batches, 30/10): median lambda x |grad FCL| / |grad L1| = 0.18 at
+# 0.003 and 0.60 at 0.01, so ~0.30 at 0.005, the same share as PCPSD in B2 (0.26 on the final B1). FAL's ratio is
+# 16x smaller (0.019 at 0.005): one weight cannot put both terms in 0.1-1; FCL is the term active most of the run.
+# Everything else as B1/B2, so the B1 -> B2-FACL row changes the spectral term only.
+# Smoke 26/10 (B1/B2 network): batch 2 peaks at 9.6 GB, 0.44 s/iter -> GPU host only.
+# max_steps sets the cosine schedule (and the FACL schedule); max_hours cuts first if the machine is slower.
+run = "b2_facl"
+model = "model_b"
+lr = 1e-3  # SPEC §7.3 (OpenSTL)
+weight_decay = 0.05
+batch_size = 2
+crop = 256
+max_steps = 60000  # (12 - 2.5 reserve - ~1 h validation) h at ~0.45 s/iter, with margin
+max_hours = 12.0
+final_reserve_h = 2.5
+val_every = 7500
+log_every = 50
+seed = 0
+
+[model_args]
+loss = "wl1"
+facl = 0.005  # measured 30/10, see the header
+facl_alpha = 0.1  # FACL paper's suggested 0.1-0.2
+hid_s = 64
+hid_t = 256
+n_s = 4
+n_t = 8

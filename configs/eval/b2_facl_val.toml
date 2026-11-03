@@ -1,0 +1,7 @@
+# B2-FACL (configs/train/b2_facl.toml, D-44/D-45), the checkpoint chosen on all val cases
+# (runs/b2_facl/selected.json), full metrics.
+model = "model_b"
+split = "val"
+train_config = "configs/train/b2_facl.toml"
+ckpt = "selected"
+out = "runs/eval/b2_facl/val"

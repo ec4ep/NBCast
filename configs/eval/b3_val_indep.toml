@@ -5,3 +5,4 @@ split = "val_indep"
 train_config = "configs/train/b3.toml"
 ckpt = "selected"
 out = "runs/eval/b3/val_indep"
+groups = "runs/lifecycle/val_indep_stagehour.json"  # diagnostic 30/10: life-cycle stage x local time of t0

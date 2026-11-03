@@ -1,0 +1,7 @@
+# axis D, pretrain, 25 % of days (configs/train/d_mrms_25.toml, D-44/D-45), the checkpoint chosen on all val cases
+# (runs/d_mrms_25/selected.json), full metrics.
+model = "model_b"
+split = "val_indep"
+train_config = "configs/train/d_mrms_25.toml"
+ckpt = "selected"
+out = "runs/eval/d_mrms_25/val_indep"

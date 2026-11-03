@@ -1,0 +1,36 @@
+# Smoke of B4-time (30/10): the time-context path end to end (crops -> tctx -> SimVP -> validation). Not reported.
+# B4-time (D-46, context rows; user 30/10): B4 + the 4 time features of t0 (local hour and season, sin/cos;
+# nhabe/models/context.py) as 4 constant one-channel SimVP frames. Everything else as b4.toml (same seed,
+# steps, budget), so B4 -> B4-time changes the time context only. GPU host (5.6 GB at batch 2).
+# B4 on top of B1 (M2-04/M2-05, ADR-0004): NowcastNet evolution prior (MRMS weights) + SimVP residual
+# on [T(x), T(x_evo)] (29 frames, projected to 9 before the translator = B0's size), + 0.1 x J_evo; + exceedance head (BCE + Dice, 0.1, D-34).
+# B1 won B1 vs B2 on val P (27/10: B1 best 0.0355, B2 best 0.0339 on all val; PCPSD at 0.001 had a median
+# gradient ratio of 0.26 on the final B1, so the loss term was active), so B3/B4 add to B1 (SPEC §7.4).
+# Smoke 27/10 (b4_smoke_v3, alone on the GPU): 5.62 GiB, 0.90 s/iter at batch 2 with 8-frame checkpointing.
+# Validation ~1.5 s/case (prior + 29 frames): final best-vs-last on all val ~3 h.
+run = "b4_time_smoke"
+model = "model_b"
+lr = 1e-3  # SPEC §7.3 (OpenSTL)
+weight_decay = 0.05
+batch_size = 2
+crop = 256
+max_steps = 60
+max_hours = 0.5
+final_reserve_h = 0.1
+val_every = 50
+val_limit = 4
+log_every = 50
+seed = 0
+
+[model_args]
+time_ctx = true  # D-46
+loss = "wl1"
+prior = "mrms"
+lam_evo = 0.1
+grad_checkpoint = true
+exceedance = true
+lam_cls = 0.1
+hid_s = 64
+hid_t = 256
+n_s = 4
+n_t = 8

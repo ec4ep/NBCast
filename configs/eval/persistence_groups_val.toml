@@ -1,0 +1,5 @@
+# Persistence on the full validation cases (D-28), default masks (D-33). M0 baseline.
+model = "persistence"
+split = "val"
+groups = "runs/lifecycle/val_stagehour.json"  # diagnostic 30/10
+out = "runs/eval/persistence_groups/val"  # not runs/eval/persistence: the scored M0 run lives on the GPU host

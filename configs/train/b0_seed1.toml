@@ -1,0 +1,24 @@
+# B0 (SimVP-v2) with seed 1 (D-45: seed repeats of the strongest learned baseline, cut at D-27).
+# B0 = SimVP-v2 (gSTA), one-shot 9 -> 20, MSE in T = log1p space (M1-02, D-22); 12 GPU-hours cap (D-27).
+# Smoke 26/10: batch 4 ran out of memory at crop 256²; batch 2 peaks at 9.6 GB, 0.44 s/iter with the CPU
+# contended. Validation ~1.2 s/case: val_indep (353) ~7 min, the final best-vs-last on all val ~2.2 h.
+# max_steps sets the cosine schedule; max_hours cuts first if the machine is slower than estimated.
+run = "b0_seed1"
+model = "model_b"
+lr = 1e-3  # SPEC §7.3 (OpenSTL)
+weight_decay = 0.05
+batch_size = 2
+crop = 256
+max_steps = 60000  # (12 - 2.5 reserve - ~1 h validation) h at ~0.45 s/iter, with margin
+max_hours = 12.0
+final_reserve_h = 2.5
+val_every = 7500
+log_every = 50
+seed = 1
+
+[model_args]
+loss = "mse_T"
+hid_s = 64
+hid_t = 256
+n_s = 4
+n_t = 8

@@ -1,0 +1,7 @@
+# B4-time (configs/train/b4_time.toml, D-46), the checkpoint chosen on all val, full metrics + stage x time groups.
+model = "model_b"
+split = "val_indep"
+train_config = "configs/train/b4_time.toml"
+ckpt = "selected"
+out = "runs/eval/b4_time/val_indep"
+groups = "runs/lifecycle/val_indep_stagehour.json"

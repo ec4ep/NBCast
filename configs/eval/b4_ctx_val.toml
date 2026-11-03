@@ -1,0 +1,7 @@
+# B4-ctx (configs/train/b4_ctx.toml, D-50), the checkpoint chosen on all val, full metrics + stage x time groups.
+model = "model_b"
+split = "val"
+train_config = "configs/train/b4_ctx.toml"
+ckpt = "selected"
+out = "runs/eval/b4_ctx/val"
+groups = "runs/lifecycle/val_stagehour.json"
