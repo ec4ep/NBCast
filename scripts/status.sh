@@ -3,6 +3,8 @@
 #
 #   bash scripts/status.sh              # on the GPU host, inside ~/nhabe-nowcast
 #   bash scripts/status.sh --remote     # from the laptop (ssh to the host, same output)
+#   bash scripts/status.sh --laptop <x.trycloudflare.com>   # the personal GPU laptop (WSL) via its Cloudflare tunnel;
+#                                       # the address can also come from NHABE_LAPTOP_TUNNEL
 set -uo pipefail
 
 if [[ "${1:-}" == "--remote" ]]; then
@@ -10,6 +12,14 @@ if [[ "${1:-}" == "--remote" ]]; then
   KEY=${NHABE_GPU_KEY:-$HOME/.ssh/id_ed25519_cpfs_ubuntu}
   # this file, not the host's copy, so the laptop's version runs even before a sync
   exec ssh -i "$KEY" -o BatchMode=yes -o ConnectTimeout=20 "$HOST" 'cd ~/nhabe-nowcast && NHABE_REPO=$PWD bash -s' < "$0"
+fi
+if [[ "${1:-}" == "--laptop" ]]; then
+  TUNNEL=${2:-${NHABE_LAPTOP_TUNNEL:?give the laptop tunnel address (cloudflared prints a new one at every start)}}
+  TUNNEL=${TUNNEL#https://}; TUNNEL=${TUNNEL%/}
+  KEY=${NHABE_LAPTOP_KEY:-$HOME/.ssh/id_ed25519_personal_gpu}
+  exec ssh -i "$KEY" -o BatchMode=yes -o ConnectTimeout=40 -o UserKnownHostsFile="$HOME/.ssh/known_hosts_personal_gpu" \
+    -o HostKeyAlias=personal-gpu -o ProxyCommand="${CLOUDFLARED:-$HOME/.local/bin/cloudflared} access ssh --hostname %h" \
+    "root@$TUNNEL" 'export PATH=$PATH:/usr/lib/wsl/lib; cd ~/nhabe-nowcast && NHABE_REPO=$PWD bash -s' < "$0"
 fi
 cd "${NHABE_REPO:-$(dirname "$0")/..}"
 PY=${PY:-$HOME/nowcastnet-rewritten/.venv/bin/python}
