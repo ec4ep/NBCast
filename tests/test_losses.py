@@ -7,7 +7,7 @@ import pytest
 import torch
 from scipy.ndimage import gaussian_filter
 
-from nhabe.models.losses import pcpsd_loss, radial_psd
+from nhabe.models.losses import facl_loss, facl_uses_fal, fal_fcl, pcpsd_loss, radial_psd
 
 
 def reference_radial_psd(field: np.ndarray, nbins: int, hann: bool) -> np.ndarray:
@@ -83,3 +83,49 @@ def test_pcpsd_runs_under_bf16_autocast():
     with torch.autocast("cpu", dtype=torch.bfloat16):
         loss = pcpsd_loss(y.bfloat16(), y, torch.ones_like(y, dtype=torch.bool))
     assert loss.dtype == torch.float32 and torch.isfinite(loss)
+
+
+def test_facl_terms_zero_for_identical_fields_and_fcl_blind_to_scale():
+    t = torch.from_numpy(np.log1p(rain_field(0)))[None, None]
+    mask = torch.ones_like(t, dtype=torch.bool)
+    fal, fcl = fal_fcl(t, t, mask)
+    assert fal.item() == pytest.approx(0.0, abs=1e-10) and fcl.item() == pytest.approx(0.0, abs=1e-6)
+    fal2, fcl2 = fal_fcl(2 * t, t, mask)
+    assert fal2.item() > 1e-4 and fcl2.item() == pytest.approx(0.0, abs=1e-6)  # FCL: correlation only
+
+
+def test_fal_phase_blind_fcl_not():
+    t = torch.from_numpy(np.log1p(rain_field(1)))[None, None]
+    rolled = torch.roll(t, shifts=(5, 7), dims=(-2, -1))  # circular shift: same amplitudes, other phases
+    fal, fcl = fal_fcl(rolled, t, torch.ones_like(t, dtype=torch.bool))
+    assert fal.item() == pytest.approx(0.0, abs=1e-8) and fcl.item() > 0.05
+
+
+def test_fal_fcl_match_numpy_reference():
+    p, t = (np.log1p(rain_field(s)) / np.log1p(100.0) for s in (2, 3))
+    fp, ft = np.fft.fft2(p, norm="ortho"), np.fft.fft2(t, norm="ortho")
+    fal_ref = np.mean((np.abs(fp) - np.abs(ft)) ** 2)
+    fcl_ref = 1 - np.real(np.sum(np.conj(fp) * ft)) / np.sqrt(np.sum(np.abs(fp) ** 2) * np.sum(np.abs(ft) ** 2))
+    ones = torch.ones(1, 1, *p.shape, dtype=torch.bool)
+    fal, fcl = fal_fcl(torch.from_numpy(np.log1p(rain_field(2)))[None, None],
+                       torch.from_numpy(np.log1p(rain_field(3)))[None, None], ones)
+    assert fal.item() == pytest.approx(fal_ref, rel=1e-4) and fcl.item() == pytest.approx(fcl_ref, rel=1e-4)
+
+
+def test_facl_schedule_fcl_first_fal_last_and_reproducible():
+    total, alpha = 1000, 0.1
+    first = [facl_uses_fal(s, total, alpha) for s in range(50)]
+    last = [facl_uses_fal(s, total, alpha) for s in range(900, 1000)]
+    assert sum(first) <= 5 and all(last)  # P(t) ≈ 1 at the start, 0 over the last α of the steps
+    mid = np.mean([facl_uses_fal(s, total, alpha) for s in range(400, 500)])
+    assert 0.3 < mid < 0.7  # P ≈ 0.5 half-way through the ramp
+    assert [facl_uses_fal(s, total, alpha, seed=3) for s in range(300)] == \
+        [facl_uses_fal(s, total, alpha, seed=3) for s in range(300)]
+
+
+def test_facl_loss_picks_the_term_and_scales_by_sqrt_hw():
+    p, t = (torch.from_numpy(np.log1p(rain_field(s)))[None, None] for s in (4, 5))
+    mask = torch.ones_like(t, dtype=torch.bool)
+    fal, fcl = fal_fcl(p, t, mask)
+    assert facl_loss(p, t, mask, True).item() == pytest.approx(32 * fal.item(), rel=1e-6)
+    assert facl_loss(p, t, mask, False).item() == pytest.approx(32 * fcl.item(), rel=1e-6)

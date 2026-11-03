@@ -1,4 +1,6 @@
-"""PCPSD spectral loss for B2 (SPEC §7.4, ADR-0004), following SDIR's code (model/psdloss.py):
+"""Spectral losses of the B ablation (SPEC §7.4, ADR-0004): PCPSD (B2) and FACL (B2-FACL, D-45).
+
+PCPSD follows SDIR's code (model/psdloss.py):
 log1p(50·x), Hann window, |rFFT|²/(HW) with positive non-Nyquist columns doubled, 64 radial bins over the
 radius normalised by its maximum, each spectrum normalised to unit sum ("shape"), weights Ω = (k + 0.1).
 
@@ -6,9 +8,18 @@ Changes for this thesis: no frequency curriculum (SDIR's s and its 0.2 low-frequ
 progressive-refinement training); forecast and truth are multiplied by the loss mask first, so areas
 without data do not shape the spectrum; samples whose masked truth is completely dry are skipped
 (their spectrum is 0 and the unit-sum normalisation would divide by zero).
+
+FACL (Yan et al., NeurIPS 2024) follows the authors' code (github.com/argenycw/FACL, utilspp.RandomScheduling):
+orthonormal 2-D FFT per frame; FAL = mean squared difference of the Fourier amplitudes, FCL = 1 − Re⟨F_pred, F_true⟩ /
+(‖F_pred‖ ‖F_true‖) over the whole batch; each step uses FAL with probability 1 − P(t), P falling linearly from 1 to 0
+over the first (1 − α) of the steps and 0 after (pure FCL first, pure FAL for the last α); the loss is scaled by
+√(HW). Changes: fields are T(R) / T(100 mm/h) (≈ linear in dBZ, like the paper's [0, 1] HKO-7 pixels) times the loss
+mask, and the FAL/FCL draw is a function of the step (seeded), so a resumed run repeats it.
 """
 
 from __future__ import annotations
+
+import random
 
 import torch
 
@@ -54,3 +65,31 @@ def pcpsd_loss(pred: torch.Tensor, target: torch.Tensor, mask: torch.Tensor, *, 
     omega = centres + 0.1
     d = (torch.log(p[wet] + EPS) - torch.log(t[wet] + EPS)) ** 2
     return ((d * omega).sum(dim=1) / omega.sum()).mean()
+
+
+FACL_SCALE = float(torch.log1p(torch.tensor(100.0)))  # T(100 mm/h)
+
+
+def facl_uses_fal(step: int, total: int, alpha: float, seed: int = 0) -> bool:
+    """The authors' random schedule: FAL when u > P(step), P = 1 − step / ((1 − α)·total), floored at 0."""
+    ramp = max(1, int(total - int(total * alpha)))
+    p = max(0.0, 1.0 - step / ramp)
+    return random.Random(seed * 1_000_003 + step).random() > p
+
+
+def fal_fcl(pred_t: torch.Tensor, target_t: torch.Tensor, mask: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+    """(..., H, W) forecast and truth in T space -> (FAL, FCL), unscaled, float32."""
+    m = mask.float()
+    fp = torch.fft.fftn(pred_t.float() * m / FACL_SCALE, dim=(-2, -1), norm="ortho")
+    ft = torch.fft.fftn(target_t.float() * m / FACL_SCALE, dim=(-2, -1), norm="ortho")
+    fal = ((fp.abs() - ft.abs()) ** 2).mean()
+    num = (torch.conj(fp) * ft).sum().real
+    den = torch.sqrt((ft.abs() ** 2).sum() * (fp.abs() ** 2).sum())
+    return fal, 1.0 - num / (den + EPS)
+
+
+def facl_loss(pred_t: torch.Tensor, target_t: torch.Tensor, mask: torch.Tensor, use_fal: bool) -> torch.Tensor:
+    """FACL of one step: √(HW) · (FAL if use_fal else FCL)."""
+    h, w = pred_t.shape[-2:]
+    fal, fcl = fal_fcl(pred_t, target_t, mask)
+    return (fal if use_fal else fcl) * (h * w) ** 0.5
