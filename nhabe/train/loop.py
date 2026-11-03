@@ -59,6 +59,8 @@ def validate(model: TrainableModel, reader: EventReader, case_ids: Sequence[str]
         daily = score_cases(model.forecaster(), reader, case_ids, calendar_days(split), log_every=0)
     finally:
         model.train()
+        if torch.cuda.is_available():  # and after: the 512² forecasts' cache, kept, pushed the next training steps
+            torch.cuda.empty_cache()   # into shared memory on the 6 GB laptop (WDDM): 3.9 -> 12 s/it (02/11)
     total = daily.total()
     with np.errstate(invalid="ignore", divide="ignore"):
         csi1 = float(np.nanmean(scores(total)["csi"][[lead - 1 for lead in PRIMARY_LEADS], THRESHOLDS.index(1.0)]))
@@ -117,6 +119,10 @@ def train(cfg: TrainConfig, model: TrainableModel, reader: EventReader, train_id
         from nhabe.data.velocity import VelocityCrops
 
         ds = VelocityCrops(ds, vel_reader)
+    if any(getattr(model, k, False) for k in ("time_ctx", "film_ctx", "clim_ctx")):  # context rows (D-46, D-50)
+        from nhabe.models.context import ContextCrops
+
+        ds = ContextCrops(ds, getattr(model, "climatology", None) if getattr(model, "clim_ctx", False) else None)
     sampler = WeightedRandomSampler(ds.sample_weights, num_samples=max(1, cfg.max_steps - step) * cfg.batch_size,
                                     replacement=True, generator=torch.Generator().manual_seed(cfg.seed + step))
     loader = DataLoader(ds, batch_size=cfg.batch_size, sampler=sampler, num_workers=cfg.num_workers,
@@ -172,6 +178,8 @@ def train(cfg: TrainConfig, model: TrainableModel, reader: EventReader, train_id
             save(ckpt_last)
         if step % cfg.val_every == 0:
             score = validate(model, reader, val_indep, "val_indep")
+            if dev.type == "cuda":  # vram_peak_gb then reports the training steps, not the validation's forecasts
+                torch.cuda.reset_peak_memory_stats(dev)
             log.write({"step": step, "val_indep_P": score[0], "val_indep_csi1": score[1]})
             improved = score >= best  # (P, CSI1); a full tie keeps the later checkpoint
             best = max(best, score)  # before saving ckpt_last, so a resume knows the best reached here

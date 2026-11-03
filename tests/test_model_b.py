@@ -129,6 +129,20 @@ def test_forecasts_of_every_model_run_in_frame_chunks_with_the_same_result(monke
     torch.testing.assert_close(chunked, whole, rtol=1e-12, atol=1e-12)
 
 
+def test_checkpointing_the_prior_changes_nothing_but_memory():
+    grads = []
+    for ckpt_prior in (False, True):
+        m = model(prior="random", exceedance=True, ckpt_prior=ckpt_prior).train()
+        torch.manual_seed(1)  # the translator's DropPath draws from the global RNG
+        terms = m.losses(batch())
+        terms["loss"].backward()
+        grads.append((float(terms["loss"]), [p.grad.clone() for p in m.parameters() if p.grad is not None]))
+    (l0, g0), (l1, g1) = grads
+    assert l0 == l1 and len(g0) == len(g1)
+    for a, b in zip(g0, g1, strict=True):
+        torch.testing.assert_close(a, b, rtol=1e-5, atol=1e-7)
+
+
 def test_losses_can_return_the_parts_of_the_same_forward_pass():
     m = model(prior="random")
     terms, parts = m.losses(batch(), return_parts=True)
@@ -227,3 +241,35 @@ def test_prior_rows_keep_the_b0_translator():
     assert b0.net.proj is None
     assert b3.net.proj.in_channels == 29 * SMALL["hid_s"] and b3.net.proj.out_channels == 9 * SMALL["hid_s"]
     assert c.net.proj.in_channels == 42 * SMALL["hid_s"]
+
+
+def test_facl_row_adds_the_scheduled_term_to_the_weighted_l1():
+    from nhabe.data.codec import T
+    from nhabe.models.losses import facl_loss, facl_uses_fal
+
+    b = batch()
+    plain, facl = model(), model(facl=0.01)
+    facl.cfg.max_steps = 100
+    with torch.no_grad():
+        for step in (0, 99):  # FCL at the start, FAL at the end of the schedule
+            facl.step = step
+            pred_t = facl.forward_t(b["x"]).float()
+            term = facl_loss(pred_t, T(b["y"]), b["mask"], facl_uses_fal(step, 100, 0.1))
+            assert facl.losses(b)["loss_pixel"].item() == pytest.approx(
+                plain.losses(b)["loss_pixel"].item() + 0.01 * term.item(), rel=1e-5)
+    opt = {"main": torch.optim.SGD(facl.parameters(), lr=0.0)}
+    facl.training_step(b, opt, 7)
+    assert facl.step == 7
+
+
+def test_facl_only_on_the_weighted_l1():
+    with pytest.raises(ValueError, match="FACL"):
+        ModelB(TrainConfig(run="b", model="model_b"), loss="mse_T", facl=0.01, **SMALL)
+
+
+def test_select_split_is_read_by_the_training_loop():
+    cfg = TrainConfig(run="b", model="model_b")
+    assert ModelB(cfg, loss="wl1", **SMALL).select_split == "val"
+    assert ModelB(cfg, loss="wl1", select_split="val_indep", **SMALL).select_split == "val_indep"
+    with pytest.raises(ValueError, match="select_split"):
+        ModelB(cfg, loss="wl1", select_split="test", **SMALL)

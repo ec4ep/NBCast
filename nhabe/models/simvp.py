@@ -271,9 +271,10 @@ class SimVP(nn.Module):
         self.hid = MidMetaNet((t_mid or t_in) * hid_s, hid_t, n_t, mlp_ratio=mlp_ratio, drop=drop,
                               drop_path=drop_path, channel_out=t_out * hid_s)
 
-    def forward(self, x, return_features=False):
+    def forward(self, x, return_features=False, film=None):
         """With return_features, also the last decoder layer before the readout: (B, t_out, hid_s, H, W), the
-        input of B4's exceedance head (D-34)."""
+        input of B4's exceedance head (D-34). film = (gamma, beta), each (B, t_out·hid_s): the translator's output
+        becomes hid·(1 + gamma) + beta, channel-wise (B4-ctx's time context, D-50); None leaves SimVP unchanged."""
         b, t, c, h, w = x.shape
         # frame chunks: B3/B4 always (checkpointed while training); every model when forecasting, which needs no
         # gradient (28/10: B1's 20-frame decoder at 512² spilled out of a 6 GB GPU into shared memory, ~7x slower)
@@ -284,7 +285,11 @@ class SimVP(nn.Module):
         embed, skip = _chunked(self.enc, enc_in, ckpt=ckpt) if chunk else self.enc(enc_in)
         _, c_, h_, w_ = embed.shape
         z = embed.reshape(b, t * c_, h_, w_)
-        hid = self.hid(z if self.proj is None else self.proj(z)).reshape(b * self.t_out, c_, h_, w_)
+        hid = self.hid(z if self.proj is None else self.proj(z))
+        if film is not None:
+            gamma, beta = film
+            hid = hid * (1 + gamma[:, :, None, None].to(hid.dtype)) + beta[:, :, None, None].to(hid.dtype)
+        hid = hid.reshape(b * self.t_out, c_, h_, w_)
         skip_last = skip.reshape(b, t, *skip.shape[1:])[:, -1]  # change 1: last input frame's skip
         skip_out = skip_last[:, None].expand(b, self.t_out, *skip_last.shape[1:]).reshape(b * self.t_out,
                                                                                             *skip_last.shape[1:])

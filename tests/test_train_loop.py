@@ -290,3 +290,24 @@ def test_final_choice_runs_on_the_model_select_split(root_factory, tmp_path, mon
     selected = run(cfg, reader, weights, tmp_path, model=make(cfg))
     assert selected["select_split"] == split and set(selected["val_P"]) == {"last"}
     assert calls[-1] == (split, n)  # the final choice, after the periodic val_indep passes
+
+
+def test_validation_frees_the_cuda_cache_before_and_after_scoring(root_factory, tmp_path, monkeypatch):
+    # 02/11: freed only before, the 512² forecasts' cache stayed and pushed the next training steps of the 6 GB
+    # laptop into shared memory (3.9 -> 12 s/it); both calls are needed
+    import nhabe.train.loop as loop
+    from nhabe.eval.contingency import THRESHOLDS
+
+    order = []
+
+    class Daily:
+        def total(self):
+            return np.ones((20, len(THRESHOLDS), 4))
+
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
+    monkeypatch.setattr(torch.cuda, "empty_cache", lambda: order.append("free"))
+    monkeypatch.setattr(loop, "score_cases", lambda *a, **k: order.append("score") or Daily())
+    cfg, reader, _ = setup(root_factory, tmp_path)
+    model = Tiny(cfg)
+    validate(model, reader, list(CASES), "val")
+    assert order == ["free", "score", "free"] and model.training
