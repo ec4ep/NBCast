@@ -10,6 +10,7 @@ Thư viện radar được cài trong môi trường riêng `~/radar-tools/.venv
 | `nowcast_events.py` | Chạy NowcastNet trên các event, lưu dự báo theo tên event |
 | `radar_viewer.py` | Web app xem dữ liệu và dự báo trên bản đồ |
 | `run_radar_viewer.sh`, `radar-viewer.service`, `radar-viewer.desktop` | Chạy web app thành dịch vụ và tạo biểu tượng trong menu |
+| `plot_iris.py` | Vẽ đúng ý nghĩa từng loại sản phẩm IRIS: `raw` (các sweep trên bản đồ, vận tốc, độ rộng phổ, hình học quét), `ppi`, `max` (mặt bằng + 2 panel chiếu theo độ cao), `rhi` (mặt cắt cự ly–độ cao, echo top), `vad` (khớp hình sin + mặt cắt gió thời gian–độ cao), `track`. Nhận loại tệp bằng header, không bằng đuôi (`NHB...RAWJTRA` là RAW, `NHB...MAXJVAD` là MAX). Chạy bằng `~/radar-tools/.venv`; phần đầu file mô tả cấu trúc byte của từng loại |
 
 ## Xử lý dữ liệu
 
