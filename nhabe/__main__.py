@@ -9,7 +9,7 @@
 An eval config holds: model, split (val, val_indep, val_events, test, test_indep, test_events), and
 optionally root, manifest, subset ("velocity": C and C-base), clutter_dir ("" = none), region_side, limit,
 out, frozen; trained models add their own keys (model_b, nowcastnet_ft: train_config, ckpt, name; stldm and
-nowcastnet_ft also n_members; stldm also sampling_steps; model_b_ens: train_configs, ckpts, name).
+nowcastnet_ft also n_members; stldm also sampling_steps; model_b_ens: train_configs, ckpts, name; mix: members, name).
 """
 
 from __future__ import annotations
@@ -30,6 +30,7 @@ from nhabe.data.splits import load_split
 from nhabe.eval.freeze import freeze_config, verify_checkpoint
 from nhabe.eval.harness import evaluate
 from nhabe.eval.report import check_results, write_report
+from nhabe.forecasters.mix import ModelMix
 from nhabe.forecasters.nowcastnet import NowcastNetZS
 from nhabe.forecasters.persistence import Persistence
 from nhabe.forecasters.pysteps_models import PystepsLK, PystepsSPROG, PystepsSTEPS
@@ -61,6 +62,7 @@ MODELS = {
     "model_b_ens": model_b_ens_forecaster,
     "stldm": stldm_forecaster,
     "nowcastnet_ft": nowcastnet_ft_forecaster,
+    "mix": lambda cfg: _mix_forecaster(cfg),
 }
 
 
@@ -114,6 +116,19 @@ TRAIN_TOML_EXTRAS = {"root", "val_limit", "device"}  # train TOML keys that are 
 # eval TOML keys that say where and how to score, not which model: left out of the model's identity
 NOT_MODEL = {"split", "out", "limit", "frozen", "manifest", "subset", "groups", "root", "name", "device",
              "clutter_dir", "region_side", "workers"}
+
+
+def _mix_forecaster(cfg: dict) -> ModelMix:
+    """D-60: a mixture of models scored as one ensemble. Eval TOML keys: members (the members' own eval TOMLs,
+    whose split / out / groups ... are ignored), name, device (passed to every member)."""
+    models = []
+    for path in cfg["members"]:
+        p = Path(path)
+        mcfg = tomlkit.parse((p if p.is_absolute() else REPO / p).read_text()).unwrap()
+        mcfg = {k: v for k, v in mcfg.items() if k not in NOT_MODEL}
+        mcfg |= {k: cfg[k] for k in ("device", "root") if k in cfg}
+        models.append(MODELS[mcfg["model"]](mcfg))
+    return ModelMix(models, cfg.get("name", "+".join(m.name for m in models)))
 
 
 def _model_id(cfg: dict, forecaster) -> str:

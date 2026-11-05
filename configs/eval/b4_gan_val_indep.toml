@@ -1,0 +1,8 @@
+# B4+GAN (D-60): equal-weight mixture of B4 (1 member, repeated 8 times) and NowcastNet-FT step 2 (8 members), scored
+# as one 16-member ensemble (PMM, CRPS; D-32); exceedance probability = mean of B4's head and the GAN member fractions.
+model = "mix"
+split = "val_indep"
+members = ["configs/eval/b4_val.toml", "configs/eval/nowcastnet_ft_gan_val.toml"]
+name = "b4_gan"
+out = "runs/eval/b4_gan/val_indep"
+groups = "runs/lifecycle/val_indep_stagehour.json"  # as b4_val*.toml

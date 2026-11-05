@@ -139,8 +139,9 @@ class ContextCrops:
 TimeContextCrops = ContextCrops  # B4-time (D-46) used the time features only
 
 
-def build(out: Path, every: int = 2) -> HourlyClimatology:
-    """The climatology of the train days from the radar_prep frames (every `every`-th 10-min slot)."""
+def build(out: Path, every: int = 2, threshold: float = CLIM_THRESHOLD) -> HourlyClimatology:
+    """The climatology of the train days from the radar_prep frames (every `every`-th 10-min slot): frequency of
+    rain >= `threshold` mm/h (5 for B4-ctx, D-50; 10 and 20 too for the recalibrated probabilities, D-61)."""
     from nhabe.data.codec import decode_png
     from nhabe.data.masks import load_clutter
     from nhabe.data.reader import EventReader
@@ -161,9 +162,9 @@ def build(out: Path, every: int = 2) -> HourlyClimatology:
             yield s, rain
 
     first = decode_png(reader._png(reader.hyb, slots[0])[None])[0]
-    wet, valid = accumulate(frames(), first.shape)
+    wet, valid = accumulate(frames(), first.shape, threshold)
     clim = HourlyClimatology(smooth(wet, valid), {
-        "threshold_mm_h": CLIM_THRESHOLD, "sigma_px": 4.0, "hour_kernel": [0.25, 0.5, 0.25], "every": every,
+        "threshold_mm_h": threshold, "sigma_px": 4.0, "hour_kernel": [0.25, 0.5, 0.25], "every": every,
         "n_days": len(days), "n_frames": len(slots), "split_manifest_sha256": manifest.get("sha256"),
         "frames_per_hour": valid.max(axis=(1, 2)).astype(int).tolist(), "built": dt.date.today().isoformat()})
     clim.save(out)
