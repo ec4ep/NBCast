@@ -163,6 +163,9 @@ def build_model(cfg: TrainConfig):
 
     from nhabe.train.registry import TRAIN_MODELS
 
+    if bool(cfg.model_args.get("velocity", False)) != cfg.velocity:  # one without the other fails hours later
+        raise ValueError(f"{cfg.run}: velocity = {cfg.velocity} but model_args.velocity = "
+                         f"{cfg.model_args.get('velocity', False)}; direction C sets both (D-52)")
     torch.manual_seed(cfg.seed)
     return TRAIN_MODELS[cfg.model](cfg)
 

@@ -1,27 +1,33 @@
-# Direction C-base (M4-02, D-39, option b): continue the main model on the cases with CD2 velocity.
-# C and C-base share every key except the velocity input: C adds 13 zero-initialised velocity channels
-# (nhabe.models.c_init via load_init), so at step 0 both equal the main model.
-# init = the chosen checkpoint of the main model (A joint run; fill in when M3 is chosen).
+# Direction C-base (M4-02, D-39, D-52): continue B4 (the main line, D-52) on the cases with CD2 velocity.
+# C (configs/train/c.toml) and C-base share every key except the velocity input: C adds 13 zero-initialised
+# velocity frames (nhabe.models.c_init via ModelB.load_init), so at step 0 both equal B4's chosen checkpoint.
+# Fine-tune: lr 1/10 of B4's, cosine over max_steps; everything else as configs/train/b4.toml.
+# Budget (D-52): 12 h cap each, the same max_steps for both; 25000 steps at <= 1.2 s/it leaves room for the
+# validations (245 val_indep cases with velocity) and the final best-vs-last choice on the 2343 val cases (~2 h).
 run = "c_base"
-model = "model_a"
+model = "model_b"
 velocity_subset = true
-init = "runs/a_joint/ckpt_best.pt"
+init = "runs/b4/ckpt_best.pt"  # runs/b4/selected.json: chosen = best
 lr = 1e-4
-weight_decay = 0.0
+weight_decay = 0.05
 batch_size = 2
 crop = 256
-max_steps = 30000
+max_steps = 25000
 max_hours = 12.0
 final_reserve_h = 2.5
 val_every = 5000
 log_every = 50
+seed = 0
 
 [model_args]
-b_run = "b"
-stage = "joint"
-lam_fm = 1.0
-prior_cond = true
 velocity = false
-k = 8
-n_members = 8
-
+loss = "wl1"
+prior = "mrms"
+lam_evo = 0.1
+grad_checkpoint = true
+exceedance = true
+lam_cls = 0.1
+hid_s = 64
+hid_t = 256
+n_s = 4
+n_t = 8

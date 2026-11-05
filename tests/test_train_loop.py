@@ -275,6 +275,17 @@ def test_seed_fixes_the_initial_weights(monkeypatch):
         torch.testing.assert_close(va, vb, msg=k)
 
 
+@pytest.mark.parametrize(("top", "args"), [(True, False), (False, True)])
+def test_velocity_flags_must_agree(top, args):
+    """C needs both: TrainConfig.velocity feeds batch["vel"], model_args.velocity builds the 13 inputs (D-52)."""
+    from nhabe.__main__ import build_model
+
+    cfg = TrainConfig(run="c", model="model_b", velocity=top,
+                      model_args={"velocity": args, "hid_s": 8, "hid_t": 16, "n_s": 2, "n_t": 2})
+    with pytest.raises(ValueError, match="velocity"):
+        build_model(cfg)
+
+
 class IndepOnly(Tiny):
     select_split = "val_indep"  # as STLDM (D-41): scored on *_indep only, so chosen there too
 

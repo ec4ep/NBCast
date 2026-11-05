@@ -225,6 +225,20 @@ def test_velocity_model_starts_from_the_main_model():
                                    rtol=1e-4, atol=1e-4)
 
 
+def test_velocity_model_starts_from_b4():
+    """C on B4 (D-52): the exceedance head keeps its weights and the probabilities start equal too."""
+    src = model(prior="random", exceedance=True).eval()
+    c = model(prior="random", exceedance=True, velocity=True)
+    c.load_init(src.state_dict())
+    c.eval()
+    x = batch()["x"]
+    with torch.no_grad():
+        y_c, p_c = c.predict_mm(x, with_probs=True, vel=torch.randn(2, 13, 32, 32))
+        y_s, p_s = src.predict_mm(x, with_probs=True)
+    torch.testing.assert_close(y_c, y_s, rtol=1e-4, atol=1e-4)
+    torch.testing.assert_close(p_c, p_s, rtol=1e-4, atol=1e-4)
+
+
 def test_load_init_same_architecture_is_a_plain_load():
     a, b = model(prior="random"), model(prior="random")
     torch.nn.init.ones_(a.net.dec.readout.weight)

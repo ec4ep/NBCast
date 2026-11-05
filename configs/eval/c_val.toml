@@ -1,0 +1,9 @@
+# c (direction C, D-39, D-52) on the val cases with velocity; groups = life-cycle stage (D-39: main comparison
+# C vs C-base on initiation + growth). M4.
+model = "model_b"
+split = "val"
+subset = "velocity"
+train_config = "configs/train/c.toml"
+ckpt = "selected"
+out = "runs/eval/c/val"
+groups = "runs/lifecycle/val.json"

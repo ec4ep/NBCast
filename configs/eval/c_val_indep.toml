@@ -1,0 +1,9 @@
+# c (direction C, D-39, D-52) on the val_indep cases with velocity; groups = life-cycle stage (D-39: main comparison
+# C vs C-base on initiation + growth). M4.
+model = "model_b"
+split = "val_indep"
+subset = "velocity"
+train_config = "configs/train/c.toml"
+ckpt = "selected"
+out = "runs/eval/c/val_indep"
+groups = "runs/lifecycle/val_indep.json"
