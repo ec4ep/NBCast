@@ -1,0 +1,7 @@
+# Frozen from nowcastnet_zs_val.toml for the single test scoring (D-31). Do not edit.
+model = "nowcastnet_zs"
+split = "test_indep"
+pool = 1
+n_members = 8
+out = "runs/eval/nowcastnet_zs/test_indep"
+frozen = true

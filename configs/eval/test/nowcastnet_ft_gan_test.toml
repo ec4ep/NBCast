@@ -1,0 +1,8 @@
+# Frozen from nowcastnet_ft_gan_val.toml for the single test scoring (D-31). Do not edit.
+model = "nowcastnet_ft"
+split = "test"
+train_config = "configs/train/nowcastnet_ft_gan.toml"
+ckpt = "runs/nowcastnet_ft_gan/ckpt_best.pt"
+out = "runs/eval/nowcastnet_ft_gan/test"
+ckpt_sha256 = "eaa5fcdb6315b1826f3f98654dd780cc2d59b279cf9872e8eab29a56d715ce6e"
+frozen = true

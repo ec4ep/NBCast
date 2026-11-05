@@ -1,0 +1,10 @@
+# Frozen from stldm_s017_val_indep.toml for the single test scoring (D-31). Do not edit.
+model = "stldm"
+split = "test_indep"
+train_config = "configs/train/stldm_s017.toml"
+ckpt = "runs/stldm_s017/ckpt_last.pt"
+n_members = 8
+sampling_steps = 20
+out = "runs/eval/stldm_s017/test_indep"
+ckpt_sha256 = "dc06cff7e0b6eaaa910eab896028cd40d554e7695dc211c6c1a519d7a04412e2"
+frozen = true

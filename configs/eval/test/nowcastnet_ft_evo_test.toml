@@ -1,0 +1,8 @@
+# Frozen from nowcastnet_ft_evo_val.toml for the single test scoring (D-31). Do not edit.
+model = "nowcastnet_ft"
+split = "test"
+train_config = "configs/train/nowcastnet_ft_evo.toml"
+ckpt = "runs/nowcastnet_ft_evo/ckpt_last.pt"
+out = "runs/eval/nowcastnet_ft_evo/test"
+ckpt_sha256 = "f907e0564d9a417f2e6c80e4a1deb9395d27481f32410ef0a148d7d1a064824b"
+frozen = true
