@@ -271,3 +271,36 @@ def eval_forecaster(cfg: dict) -> TorchForecaster:
     f = model.forecaster(velocity_reader=vreader)
     f.name, f.checkpoint = cfg.get("name", model.name), model.checkpoint
     return f
+
+
+class SeedEnsemble:
+    """B4-ens (D-58): the same row trained with different seeds, one member each; the harness scores it as an
+    ensemble (PMM, CRPS, rank histogram; D-32). Its exceedance probability is the mean of the members' heads."""
+
+    def __init__(self, members: list[TorchForecaster], name: str):
+        if len(members) < 2:
+            raise ValueError(f"a seed ensemble needs at least 2 members, got {len(members)}")
+        thresholds = {tuple(m.exceedance_thresholds or ()) for m in members}
+        if len(thresholds) != 1:
+            raise ValueError(f"members disagree on the exceedance thresholds: {thresholds}")
+        self.members, self.name, self.n_members = members, name, len(members)
+        self.exceedance_thresholds = members[0].exceedance_thresholds
+        self.exceedance_probs: np.ndarray | None = None
+        self.checkpoint = None  # one per member: `checkpoints`, all hashed into the eval's model_id
+        self.checkpoints = [m.checkpoint for m in members]
+
+    def predict(self, x: np.ndarray, *, event_id: str, seed: int) -> np.ndarray:
+        y = np.concatenate([m.predict(x, event_id=event_id, seed=seed) for m in self.members])
+        if self.exceedance_thresholds:
+            self.exceedance_probs = np.mean([m.exceedance_probs for m in self.members], axis=0)
+        return y
+
+
+def ensemble_forecaster(cfg: dict) -> SeedEnsemble:
+    """Forecaster for `nhabe eval` (MODELS["model_b_ens"]). Eval TOML keys: train_configs (one run TOML per member),
+    ckpts (same length; default "selected" for each), name (default "<first run>_ens"), device."""
+    tomls = cfg["train_configs"]
+    ckpts = cfg.get("ckpts", ["selected"] * len(tomls))
+    members = [eval_forecaster({k: v for k, v in cfg.items() if k not in ("train_configs", "ckpts", "name")}
+                               | {"train_config": t, "ckpt": c}) for t, c in zip(tomls, ckpts, strict=True)]
+    return SeedEnsemble(members, cfg.get("name", f"{members[0].name}_ens") if members else "ens")

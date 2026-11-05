@@ -55,6 +55,23 @@ def test_limited_run_never_lands_where_the_full_run_lives(root_factory, tmp_path
         shutil.rmtree(limited, ignore_errors=True)
 
 
+def test_model_identity_hashes_every_checkpoint_of_an_ensemble(tmp_path):
+    """B4-ens (D-58): its model_id (test P_QM map, C13 pairing) changes when any one member's checkpoint changes."""
+    from types import SimpleNamespace
+
+    from nhabe.__main__ import _model_id
+
+    paths = [tmp_path / f"c{i}.pt" for i in range(3)]
+    for i, p in enumerate(paths):
+        p.write_bytes(bytes([i]))
+    cfg = {"model": "model_b_ens", "split": "val"}
+    ens = SimpleNamespace(checkpoint=None, checkpoints=paths)
+    before = _model_id(cfg, ens)
+    paths[2].write_bytes(b"other")
+    assert _model_id(cfg, ens) != before
+    assert _model_id(cfg, SimpleNamespace(checkpoint=paths[0])) != _model_id(cfg, ens)
+
+
 def test_model_identity_and_groups_are_recorded(root_factory, tmp_path):
     groups = tmp_path / "stages.json"
     groups.write_text(json.dumps({"split": "val", "stages": {CASES[0]: "growth", CASES[1]: "decay"}}))

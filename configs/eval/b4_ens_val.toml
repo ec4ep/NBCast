@@ -1,0 +1,8 @@
+# B4-ens (D-58): the three B4 seeds (0, 1, 2), one member each, scored as an ensemble (PMM, CRPS; D-32); exceedance
+# probability = mean of the three heads. Each member is the checkpoint chosen on all val for its run.
+model = "model_b_ens"
+split = "val"
+train_configs = ["configs/train/b4.toml", "configs/train/b4_seed1.toml", "configs/train/b4_seed2.toml"]
+name = "b4_ens"
+out = "runs/eval/b4_ens/val"
+groups = "runs/lifecycle/val_stagehour.json"  # as b4_val*.toml

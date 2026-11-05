@@ -213,6 +213,46 @@ def test_eval_forecaster_rebuilds_the_trained_model(tmp_path):
     assert f.name == "bx" and f.exceedance_probs is not None
 
 
+def seed_runs(tmp_path, n=3):
+    """n trained-looking B4 runs (different seeds): train TOMLs and checkpoints under tmp_path."""
+    tomls, ckpts, models = [], [], []
+    for s in range(n):
+        toml = tmp_path / f"b{s}.toml"
+        toml.write_text(f'run = "b{s}"\nmodel = "model_b"\n[model_args]\nloss = "wl1"\nexceedance = true\n'
+                        + "".join(f"{k} = {v}\n" for k, v in SMALL.items()))
+        torch.manual_seed(s)
+        m = ModelB(TrainConfig(run=f"b{s}", model="model_b"), loss="wl1", exceedance=True, **SMALL)
+        torch.save({"model": m.state_dict()}, tmp_path / f"ckpt{s}.pt")
+        tomls.append(str(toml)), ckpts.append(str(tmp_path / f"ckpt{s}.pt")), models.append(m.eval())
+    return tomls, ckpts, models
+
+
+def test_seed_ensemble_stacks_the_members_and_averages_their_probabilities(tmp_path):
+    """B4-ens (D-58): one member per seed, scored as an ensemble (PMM, D-32); the exceedance probability is the
+    mean of the members' heads."""
+    from nhabe.models.model_b import ensemble_forecaster
+
+    tomls, ckpts, models = seed_runs(tmp_path)
+    f = ensemble_forecaster({"train_configs": tomls, "ckpts": ckpts, "name": "b_ens", "device": "cpu"})
+    assert f.n_members == 3 and f.name == "b_ens" and f.exceedance_thresholds == models[0].exceedance_thresholds
+    x = np.random.default_rng(0).random((9, 32, 32), dtype=np.float32) * 10
+    y = f.predict(x, event_id="c", seed=0)
+    singles = [m.forecaster() for m in models]
+    want = np.concatenate([s.predict(x, event_id="c", seed=0) for s in singles])
+    np.testing.assert_allclose(y, want, rtol=1e-6, atol=1e-6)
+    np.testing.assert_allclose(f.exceedance_probs, np.mean([s.exceedance_probs for s in singles], axis=0),
+                               rtol=1e-6, atol=1e-7)
+    assert [str(p) for p in f.checkpoints] == ckpts
+
+
+def test_seed_ensemble_needs_two_members_with_the_same_thresholds(tmp_path):
+    from nhabe.models.model_b import ensemble_forecaster
+
+    tomls, ckpts, _ = seed_runs(tmp_path, n=1)
+    with pytest.raises(ValueError, match="at least 2"):
+        ensemble_forecaster({"train_configs": tomls, "ckpts": ckpts, "device": "cpu"})
+
+
 def test_velocity_model_starts_from_the_main_model():
     """C = main model + 13 zero-initialised velocity inputs (M4-02 option b): same output as the source at init."""
     src = model(prior="random").eval()
