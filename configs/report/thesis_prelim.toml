@@ -1,0 +1,58 @@
+# Preliminary thesis report (03/11, user: full thesis draft for the advisor, docs/thesis-draft/). Validation only:
+# test is scored once after freezing (D-31, D-52). Reference = B4, the main line (D-52); vs_reference gives
+# every row minus B4. Rows still running are added when their evals land (b4/val_indep, B4 seeds, axis D,
+# C, speed); docs/thesis-draft reads the JSON, so a rerun updates the draft's tables.
+name = "thesis_prelim"
+title = "Thesis draft — preliminary results on val (Nhà Bè, NHB_CD1_hyb)"
+reference = "b4"
+runs = [
+  # --- val (3,373 cases)
+  "runs/eval/persistence/val",
+  "runs/eval/lk_b0/val",                 # LK grid winner (M0)
+  "runs/eval/sprog_c6_ar2/val",          # S-PROG grid winner (M0)
+  "runs/eval/nowcastnet_zs/val",
+  "runs/eval/nowcastnet_zs_2km/val",
+  "runs/eval/nowcastnet_ft_evo/val",
+  "runs/eval/nowcastnet_ft_gan/val",
+  "runs/eval/b0/val",
+  "runs/eval/b0_seed1/val",
+  "runs/eval/b0_seed2/val",
+  "runs/eval/b1/val",
+  "runs/eval/b2/val",
+  "runs/eval/b2_facl/val",
+  "runs/eval/b3/val",
+  "runs/eval/b4/val",
+  "runs/eval/b4_time/val",
+  "runs/eval/b4_ctx/val",
+  "runs/eval/d_random_100/val",          # axis D, 100 % from scratch (same 32k steps as B4)
+  # --- val_indep (353 independent cases): ensembles, STEPS and STLDM (*_indep only, D-32, D-41)
+  "runs/eval/persistence/val_indep",
+  "runs/eval/lk_b0/val_indep",
+  "runs/eval/sprog_c6_ar2/val_indep",
+  "runs/eval/steps_c6_ar1_m8/val_indep", # STEPS grid winner on val_indep (M0)
+  "runs/eval/stldm_s017/val_indep",      # STLDM, denoiser on latent / 0.17 (D-48)
+  "runs/eval/nowcastnet_zs/val_indep",
+  "runs/eval/nowcastnet_zs_2km/val_indep",
+  "runs/eval/nowcastnet_ft_evo/val_indep",
+  "runs/eval/nowcastnet_ft_gan/val_indep",
+  "runs/eval/b0/val_indep",
+  "runs/eval/b1/val_indep",
+  "runs/eval/b2/val_indep",
+  "runs/eval/b2_facl/val_indep",
+  "runs/eval/b3/val_indep",
+  "runs/eval/b4_time/val_indep",
+  "runs/eval/b4_ctx/val_indep",
+  "runs/eval/d_random_100/val_indep",
+  "runs/eval/a_head/val_indep",          # A chain (closed, D-52): head on B4, unweighted FM
+  "runs/eval/a_head_w/val_indep",        # weighted FM, cap 24
+  "runs/eval/a_head_w8/val_indep",       # weighted FM, cap 8
+]
+# ablation steps and extension rows, each against the row it adds to
+pairs = [["b1", "b0"], ["b2", "b1"], ["b2_facl", "b1"], ["b3", "b1"], ["b4", "b3"], ["b4_time", "b4"],
+         ["b4_ctx", "b4"], ["b4_ctx", "b4_time"], ["b4", "d_random_100"], ["b4_ctx", "nowcastnet_ft_gan"],
+         ["b3", "d_random_100"]]
+[combine]  # life-cycle stage x local hour of t0 (diagnostic 30/10) summed back to the D-39 stages
+"initiation+growth" = ["initiation-morning", "initiation-midday", "initiation-evening", "initiation-night",
+                       "growth-morning", "growth-midday", "growth-evening", "growth-night"]
+steady = ["steady-morning", "steady-midday", "steady-evening", "steady-night"]
+decay = ["decay-morning", "decay-midday", "decay-evening", "decay-night"]
