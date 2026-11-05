@@ -246,6 +246,17 @@ def test_group_scores_and_the_combined_group(grouped):
     assert "By group" in render_markdown(rep) and "exploratory" in render_markdown(rep)
 
 
+def test_combined_group_skips_parts_without_cases(grouped):
+    """A split may have no case in some group (val_indep: no initiation-evening); the combination sums the rest."""
+    spec = grouped_spec(grouped) | {"combine": {"initiation+growth": ["initiation", "growth", "hail"],
+                                                "none": ["hail"]}}
+    rep = build_report(spec)
+    ref = rep["splits"]["val"]["runs"]["ref"]["by_group"]
+    plain = build_report(grouped_spec(grouped))["splits"]["val"]["runs"]["ref"]["by_group"]
+    assert ref["initiation+growth"] == plain["initiation+growth"]
+    assert "none" not in ref and "none" not in rep["splits"]["val"]["vs_reference"]["good"]["by_group"]
+
+
 def test_groups_are_paired_only_with_the_same_assignment(grouped, tmp_path):
     other = tmp_path / "other" / "val"
     shutil.copytree(grouped["good"], other)

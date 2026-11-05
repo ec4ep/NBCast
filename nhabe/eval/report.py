@@ -156,10 +156,13 @@ def _spectra(psd: np.ndarray) -> dict:
 
 
 def _group_counts(run: Run, combine: Mapping[str, list[str]]) -> dict[str, np.ndarray]:
-    """Daily counts per group, plus the combined groups of the spec (e.g. initiation+growth, D-39)."""
+    """Daily counts per group, plus the combined groups of the spec (e.g. initiation+growth, D-39). A part with no
+    case in this split is absent from run.groups and skipped; a combination with no part present is left out."""
     out = dict(run.groups)
     for name, parts in combine.items():
-        out[name] = sum(run.groups[g] for g in parts)
+        present = [run.groups[g] for g in parts if g in run.groups]
+        if present:
+            out[name] = sum(present)
     return out
 
 
@@ -169,7 +172,7 @@ def _group_rows(run: Run, spec: Mapping, reps: int, seed: int) -> dict | None:
     combine, exploratory = spec.get("combine", {}), set(spec.get("exploratory", []))
     n = {g: v["n_cases"] for g, v in run.metrics["by_group"].items()}
     for name, parts in combine.items():
-        n[name] = sum(n[g] for g in parts)
+        n[name] = sum(n.get(g, 0) for g in parts)
     return {g: {"n_cases": n[g], "exploratory": g in exploratory,
                 "P": _ci(bootstrap_ci(primary_endpoint, daily, reps=reps, seed=seed))}
             for g, daily in _group_counts(run, combine).items()}
