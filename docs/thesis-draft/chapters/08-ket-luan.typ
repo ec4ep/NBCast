@@ -43,4 +43,6 @@ trước, trả lời câu hỏi yếu tố nào thật sự quan trọng cho d�
 - Thêm nguồn thông tin ngoài reflectivity: vệ tinh (Himawari), sản phẩm NWP (độ ẩm, CAPE), vận tốc Doppler đã khử gấp.
 - Pretrain trên nhiều radar trong khu vực rồi fine-tune cho từng radar.
 - Hiệu chỉnh hậu kỳ theo giờ và theo lead như một bước rẻ, tách khỏi mô hình.
+- Học trong hệ quy chiếu Lagrange (kiểu L-CNN): dời cả 9 khung quá khứ về vị trí tại t#sub[0] theo trường chuyển động
+  rồi để mạng chỉ học phần tăng/giảm cường độ; luận văn mới làm một phần ý này (B3/B4 học phần dư trên dự báo đã dời).
 - Đánh giá bằng lượng mưa trạm đo để kiểm tra quan hệ Z–R.

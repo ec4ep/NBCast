@@ -23,7 +23,7 @@ Số hit, miss, false alarm được cộng dồn trên toàn tập ca rồi m�
 *Chốt chặn bias.* Ở lead dài, dự báo vẽ dư mưa có thể tăng CSI một cách giả tạo @baldwin2006bias. Vì vậy một mô hình
 chỉ được tính là *thắng* khi cả P lẫn P#sub[QM] đều có khoảng tin cậy của hiệu không chứa 0. P#sub[QM] là P tính lại
 sau khi khớp phân vị (quantile mapping) phân phối dự báo của từng mô hình, từng lead, về phân phối quan sát; ánh xạ fit
-trên val. Trên val, P#sub[QM] là in-sample; trên `val_indep` và test, ánh xạ vẫn fit trên val nên là out-of-sample.
+trên val. Trên val và `val_indep` (tập con của val), P#sub[QM] là in-sample; chỉ trên test nó là out-of-sample.
 Vì ánh xạ đơn điệu, số hit/miss/false alarm sau ánh xạ suy ra trực tiếp từ hai histogram lưu theo ngày, không phải
 chạy lại mô hình.
 

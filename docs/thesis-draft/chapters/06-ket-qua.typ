@@ -48,7 +48,7 @@ giới hạn bởi một GPU 12 GB; kết quả này không có nghĩa là STLDM
   #PQMe("val", "b0"), hiệu B1 − B0 về P#sub[QM] là #dci(dPQM("val", "b1", "b0")). Tức là B0 đặt mưa ở gần đúng chỗ nhưng
   với cường độ quá thấp; L1 có trọng số chủ yếu sửa phân phối cường độ, việc mà một phép khớp phân vị cũng làm được.
 - *Loss phổ*: PCPSD (B2) không cải thiện. FACL (B2-FACL) không tăng P thô nhưng tăng P#sub[QM] trên val
-  (#dci(dPQM("val", "b2_facl", "b1"))); trên `val_indep` (ánh xạ out-of-sample) hiệu này
+  (#dci(dPQM("val", "b2_facl", "b1"))); trên `val_indep` hiệu này
   #if excludes0(dPQM("val_indep", "b2_facl", "b1")) [vẫn có ý nghĩa] else [không còn có ý nghĩa], nên chưa đủ để kết luận.
 - *Prior evolution* (B3 so với B1): #sig(dP("val", "b3", "b1")) về P, nhưng CSI pooled 16 km tăng gấp đôi
   (#pooled("val", "b1") → #pooled("val", "b3")) và bias về gần 1 hơn: prior chủ yếu giúp đặt mưa đúng vùng.
@@ -81,8 +81,8 @@ vẫn hơn, tức ở thang vùng GAN bắt được vị trí mưa tốt hơn.
 
 #main-table("val_indep", ("persistence", "lk_b0", "nowcastnet_zs_2km", "nowcastnet_ft_gan", "b1", "b3", "b4",
   "b4_ctx"),
-  caption: [Các mô hình chính trên `val_indep` (353 ca độc lập; P#sub[QM] dùng ánh xạ fit trên val, nên là
-    out-of-sample).]) <tab-indep>
+  caption: [Các mô hình chính trên `val_indep` (353 ca độc lập; P#sub[QM] dùng ánh xạ fit trên val, nên
+    vẫn in-sample vì `val_indep` là tập con của val).]) <tab-indep>
 
 #pending[tối 03/11/2026][B4 trên `val_indep` (job `eval_b4_val_indep`). Bảng hiệu so với B4 trên `val_indep` sẽ được
   thêm khi có kết quả.]
