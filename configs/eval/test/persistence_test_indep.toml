@@ -1,0 +1,5 @@
+# Frozen from persistence_val.toml for the single test scoring (D-31). Do not edit.
+model = "persistence"
+split = "test_indep"
+frozen = true
+out = "runs/eval/persistence/test_indep"
