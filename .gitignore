@@ -17,3 +17,4 @@ __pycache__/
 # regenerable intermediate (data session); only on the GPU host
 meta/clutter/stats.npz
 meta/sampler/weights.npz
+docs/thesis-draft/*.pdf  # built from main.typ (typst compile --root docs docs/thesis-draft/main.typ)
