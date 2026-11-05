@@ -152,13 +152,14 @@ class ModelB(nn.Module):
             inp = residual_input(x_mm, x_evo)
         else:
             inp = T(x_mm)[:, :, None]
-        if self.velocity:  # first: the decoder skip is the LAST input frame's, which must stay T(x) / T(x_evo)
-            inp = torch.cat((vel[:, :, None].to(inp.dtype), inp), 1)
-        if self.clim_ctx:  # spatial frames, first for the same reason
+        # extra frames go first: the decoder skip is the LAST input frame's, which must stay T(x) / T(x_evo)
+        if self.clim_ctx:  # spatial frames
             inp = torch.cat((clim[:, :, None].to(inp.dtype), inp), 1)
-        if self.time_ctx:  # constant frames, first for the same reason
+        if self.time_ctx:  # constant frames
             frames = tctx[:, :, None, None, None].expand(-1, -1, 1, *x_mm.shape[-2:])
             inp = torch.cat((frames.to(inp.dtype), inp), 1)
+        if self.velocity:  # outermost: C's init (c_init) puts the base model's frames, context frames included,
+            inp = torch.cat((vel[:, :, None].to(inp.dtype), inp), 1)  # right after the 13 new ones (D-57)
         film = self.film(tctx.float()).chunk(2, dim=1) if self.film is not None else None
         out, feat = self.net(inp, return_features=True, film=film)
         out = out.squeeze(2)

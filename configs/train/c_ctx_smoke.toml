@@ -1,0 +1,40 @@
+# C on B4-ctx (D-57, user 05/11): the pair c_base_ctx / c_ctx is the c_base / c pair (D-52) started from B4-ctx
+# (runs/b4_ctx/ckpt_best.pt) with its FiLM and climatology frames (D-50); everything else identical to c_base / c.
+# Smoke of C (03/11): velocity path from B4's checkpoint end to end, s/it for the C budget. Not reported.
+# Direction C (M4-02, D-39, D-52): B4 + the 13 CD2 velocity frames, on the cases with velocity.
+# C (configs/train/c.toml) and C-base share every key except the velocity input: C adds 13 zero-initialised
+# velocity frames (nhabe.models.c_init via ModelB.load_init), so at step 0 both equal B4's chosen checkpoint.
+# Fine-tune: lr 1/10 of B4's, cosine over max_steps; everything else as configs/train/b4.toml.
+# Budget (D-52): 12 h cap each, the same max_steps for both; 25000 steps at <= 1.2 s/it leaves room for the
+# validations (245 val_indep cases with velocity) and the final best-vs-last choice on the 2343 val cases (~2 h).
+run = "c_ctx_smoke"
+model = "model_b"
+velocity = true  # TrainConfig: batches carry "vel" (VelocityCrops + VelocityReader); implies velocity_subset
+velocity_subset = true
+init = "runs/b4_ctx/ckpt_best.pt"  # runs/b4_ctx/selected.json: chosen = best
+lr = 1e-4
+weight_decay = 0.05
+batch_size = 2
+crop = 256
+max_steps = 60
+max_hours = 0.5
+final_reserve_h = 0.1
+val_every = 50
+val_limit = 4
+log_every = 50
+seed = 0
+
+[model_args]
+film_ctx = true  # D-50
+clim_ctx = true  # D-50
+velocity = true
+loss = "wl1"
+prior = "mrms"
+lam_evo = 0.1
+grad_checkpoint = true
+exceedance = true
+lam_cls = 0.1
+hid_s = 64
+hid_t = 256
+n_s = 4
+n_t = 8

@@ -189,6 +189,27 @@ def test_b4_ctx_starts_as_its_base_and_reads_the_context_once_film_is_trained():
         assert not torch.allclose(m.forward_t(b["x"], tctx=b["tctx"]), m.forward_t(b["x"], tctx=b["tctx"].flip(0)))
 
 
+def test_velocity_on_b4_ctx_starts_as_b4_ctx():
+    """C on B4-ctx (D-57): C's init places the base model's frames contiguously after the 13 new velocity frames, so
+    the climatology frames must stay next to the rain frames; at init C-ctx gives B4-ctx's rain and probabilities."""
+    torch.manual_seed(0)
+    kw = dict(loss="wl1", prior="random", film_ctx=True, clim_ctx=True, climatology=hour_maps(32), exceedance=True,
+              **SMALL)
+    src = ModelB(TrainConfig(run="b4_ctx", model="model_b"), **kw)
+    torch.nn.init.normal_(src.film[-1].weight, std=0.1)  # a trained FiLM, so the time context matters
+    src.eval()
+    c = ModelB(TrainConfig(run="c_ctx", model="model_b"), velocity=True, **kw)
+    c.load_init(src.state_dict())
+    c.eval()
+    b = batch()
+    clim = torch.from_numpy(np.stack([src.climatology.at(e) for e in ("202007011220", "202007010220")]))
+    with torch.no_grad():
+        y_c, p_c = c.predict_mm(b["x"], with_probs=True, vel=torch.randn(2, 13, 32, 32), tctx=b["tctx"], clim=clim)
+        y_s, p_s = src.predict_mm(b["x"], with_probs=True, tctx=b["tctx"], clim=clim)
+    torch.testing.assert_close(y_c, y_s, rtol=1e-4, atol=1e-4)
+    torch.testing.assert_close(p_c, p_s, rtol=1e-4, atol=1e-4)
+
+
 def test_climatology_frames_are_read_and_the_forecaster_builds_both_contexts():
     m = ctx_model()
     assert m.net.t_in == 29 + N_CLIM
