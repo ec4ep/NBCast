@@ -205,6 +205,10 @@ def cmd_train(config: Path) -> dict:
         val_indep, val_all = val_indep[: raw["val_limit"]], val_all[: raw["val_limit"]]
     model = build_model(cfg)
     model.velocity_reader = vel_reader  # validation forecasts of a velocity model read the case's channels
+    if getattr(model, "cmax_film", False):  # B4-cmax (D-62): training crops and validation forecasts
+        from nhabe.data.cmax import CmaxReader
+
+        model.cmax_reader = CmaxReader(root)
     meta = vel_meta | {"deployed": deployed_stamp(), "split_manifest": _sha256(manifest),
             "clutter": _sha256(clutter_dir / "clutter.png"),
             "sampler_weights": _sha256(REPO / "meta" / "sampler" / "weights.npz"), "n_train_windows": len(ids),

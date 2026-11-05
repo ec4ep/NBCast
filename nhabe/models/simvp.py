@@ -35,6 +35,16 @@ from torch.utils.checkpoint import checkpoint
 CKPT_FRAMES = 8
 
 
+def _film_map(f: torch.Tensor, hid: torch.Tensor) -> torch.Tensor:
+    """A FiLM term for the translator output hid (B, C, h, w): channel-wise (B, C), or per pixel (B, C, h', w')
+    resized to (h, w) (C-film, D-59)."""
+    if f.dim() == 2:
+        return f[:, :, None, None].to(hid.dtype)
+    if f.shape[-2:] != hid.shape[-2:]:
+        f = nn.functional.interpolate(f.float(), size=hid.shape[-2:], mode="bilinear", align_corners=False)
+    return f.to(hid.dtype)
+
+
 def _chunked(fn, *frames: torch.Tensor, extra: tuple = (), ckpt: bool = True) -> tuple[torch.Tensor, ...]:
     """fn over the leading (frame) axis in chunks, checkpointed when ckpt; fn returns a tuple of per-frame tensors."""
     outs = [checkpoint(fn, *(f[i:i + CKPT_FRAMES] for f in frames), *extra, use_reentrant=False) if ckpt
@@ -274,7 +284,8 @@ class SimVP(nn.Module):
     def forward(self, x, return_features=False, film=None):
         """With return_features, also the last decoder layer before the readout: (B, t_out, hid_s, H, W), the
         input of B4's exceedance head (D-34). film = (gamma, beta), each (B, t_out·hid_s): the translator's output
-        becomes hid·(1 + gamma) + beta, channel-wise (B4-ctx's time context, D-50); None leaves SimVP unchanged."""
+        becomes hid·(1 + gamma) + beta, channel-wise (B4-ctx's time context, D-50), or each (B, t_out·hid_s, h', w'):
+        per pixel, resized to the translator's grid (C-film's velocity, D-59); None leaves SimVP unchanged."""
         b, t, c, h, w = x.shape
         # frame chunks: B3/B4 always (checkpointed while training); every model when forecasting, which needs no
         # gradient (28/10: B1's 20-frame decoder at 512² spilled out of a 6 GB GPU into shared memory, ~7x slower)
@@ -287,8 +298,8 @@ class SimVP(nn.Module):
         z = embed.reshape(b, t * c_, h_, w_)
         hid = self.hid(z if self.proj is None else self.proj(z))
         if film is not None:
-            gamma, beta = film
-            hid = hid * (1 + gamma[:, :, None, None].to(hid.dtype)) + beta[:, :, None, None].to(hid.dtype)
+            gamma, beta = (_film_map(f, hid) for f in film)
+            hid = hid * (1 + gamma) + beta
         hid = hid.reshape(b * self.t_out, c_, h_, w_)
         skip_last = skip.reshape(b, t, *skip.shape[1:])[:, -1]  # change 1: last input frame's skip
         skip_out = skip_last[:, None].expand(b, self.t_out, *skip_last.shape[1:]).reshape(b * self.t_out,

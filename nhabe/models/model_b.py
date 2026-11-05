@@ -14,6 +14,10 @@ placed first like the velocity frames; batches carry "tctx" (TimeContextCrops), 
 B4-ctx (D-50): `film_ctx` puts the same 4 features through an MLP into a channel-wise FiLM of SimVP's translator
 output (last layer zero-initialised: it starts as B4), `clim_ctx` adds the 3 hourly-climatology maps at t0 + 1, 2,
 3 h (nhabe.models.context.HourlyClimatology) as 3 more frames; batches carry "clim" (ContextCrops).
+C-film (`vel_film`, D-59): the velocity channels skip SimVP's frame encoder (trained on rain) and go through their
+own small encoder (AuxFiLM) into a per-pixel FiLM of the translator output, zero-initialised like B4-ctx's.
+B4-cmax (`cmax_film`, D-62): the same branch on the column maximum of the last three input frames (nhabe.data.cmax),
+the vertical structure the low-level hybrid scan misses; batches carry "cmax" (CmaxCrops).
 Building blocks: nhabe.models.b_parts. Losses use the loss mask only.
 """
 
@@ -39,12 +43,32 @@ LOSSES = ("mse_T", "wl1")
 PRIORS = {"mrms": str(WEIGHTS), "random": None}  # random: the axis-D "from scratch" row
 PRIOR_LR_RATIO = 0.1  # the pretrained evolution network learns slower, as in NowcastNet-FT step 2
 N_VEL = 13  # nhabe.data.velocity.velocity_channels
+VEL_FILM_LR_RATIO = 10.0  # C-film's new branch learns faster than the converged B4 it modulates (D-59)
+N_CMAX = 4  # nhabe.data.cmax.N_CMAX
 
 
 def weighted_l1(pred_mm: torch.Tensor, y: torch.Tensor, mask: torch.Tensor) -> torch.Tensor:
     w = torch.clamp(1.0 + y, max=24.0)
     n = mask.sum().clamp(min=1)
     return (w * (pred_mm - y).abs() * mask).sum() / n
+
+
+class AuxFiLM(nn.Module):
+    """C-film (D-59), B4-cmax (D-62): extra input channels (velocity, column maximum) through their own encoder (to
+    1/4 resolution) into a per-pixel (gamma, beta) for every lead and channel of SimVP's translator output. The last
+    layer is zero-initialised, so the model starts as the B4 it is initialised from."""
+
+    def __init__(self, width: int, n_in: int = N_VEL, hid: int = 64):
+        super().__init__()
+        self.body = nn.Sequential(nn.Conv2d(n_in, 32, 3, padding=1), nn.GELU(),
+                                  nn.Conv2d(32, hid, 3, stride=2, padding=1), nn.GELU(),
+                                  nn.Conv2d(hid, hid, 3, stride=2, padding=1), nn.GELU())
+        self.out = nn.Conv2d(hid, 2 * width, 1)
+        nn.init.zeros_(self.out.weight)
+        nn.init.zeros_(self.out.bias)
+
+    def forward(self, vel: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        return self.out(self.body(vel)).chunk(2, dim=1)
 
 
 class TorchForecaster:
@@ -74,6 +98,8 @@ class TorchForecaster:
                 kw["tctx"] = torch.from_numpy(time_features(event_id))[None].to(device)
             if getattr(self.model, "clim_ctx", False):
                 kw["clim"] = torch.from_numpy(self.model.climatology.at(event_id))[None].to(device)
+            if getattr(self.model, "cmax_film", False):
+                kw["cmax"] = torch.from_numpy(self.model.cmax_reader.input(event_id))[None].to(device)
             if self.exceedance_thresholds:
                 y, probs = self.model.predict_mm(xt, with_probs=True, **kw)
                 self.exceedance_probs = probs[0].float().cpu().numpy()
@@ -87,7 +113,8 @@ class ModelB(nn.Module):
                  lam_evo: float = 0.1, exceedance: bool = False, lam_cls: float = 0.1, velocity: bool = False,
                  ckpt_prior: bool = False, facl: float = 0.0, facl_alpha: float = 0.1, time_ctx: bool = False,
                  select_split: str = "val", film_ctx: bool = False, clim_ctx: bool = False,
-                 climatology: HourlyClimatology | None = None, **simvp_args):
+                 climatology: HourlyClimatology | None = None, vel_film: bool = False, cmax_film: bool = False,
+                 film_lr_ratio: float = VEL_FILM_LR_RATIO, **simvp_args):
         """ckpt_prior: recompute the evolution prior in the backward pass instead of storing its activations (exact:
         its normalisation is frozen, so the recomputation sees the same weights and statistics; 29/10, for the 6 GB
         GPU of the personal laptop). facl / facl_alpha: weight and α of the FACL term (B2-FACL, D-45); its FAL/FCL
@@ -95,7 +122,10 @@ class ModelB(nn.Module):
         where the loop makes its final best-vs-last choice ("val_indep" for the laptop runs without in-loop
         validation, D-49: nothing to choose, the official evals score the checkpoint on val and val_indep).
         film_ctx / clim_ctx: B4-ctx's time FiLM and climatology frames (D-50); `climatology` (tests) replaces the
-        repo's meta/context/hourly_climatology.npz."""
+        repo's meta/context/hourly_climatology.npz. vel_film: C-film (D-59), the velocity (velocity = true) goes
+        through AuxFiLM instead of SimVP's input frames. cmax_film: B4-cmax (D-62), the column maximum through an
+        AuxFiLM; batches carry "cmax", forecasts read it with `cmax_reader`. film_lr_ratio: the AuxFiLM branch's lr
+        over cfg.lr (10 for C-film, which starts from a converged B4; 1 for B4-cmax, trained from scratch)."""
         super().__init__()
         if loss not in LOSSES:
             raise ValueError(f"loss {loss!r} not in {LOSSES}")
@@ -103,6 +133,10 @@ class ModelB(nn.Module):
             raise ValueError("PCPSD is added to the weighted L1 (B2 = B1 + PCPSD)")
         if facl and loss != "wl1":
             raise ValueError("FACL is added to the weighted L1 (B2-FACL = B1 + FACL)")
+        if vel_film and not velocity:
+            raise ValueError("vel_film reads the velocity channels: set velocity = true too")
+        if film_ctx + vel_film + cmax_film > 1:
+            raise ValueError("one FiLM input at a time: film_ctx, vel_film and cmax_film all modulate the translator")
         if select_split not in ("val", "val_indep"):
             raise ValueError(f"select_split must be 'val' or 'val_indep', got {select_split!r}")
         self.select_split = select_split
@@ -118,7 +152,10 @@ class ModelB(nn.Module):
             self.climatology = climatology if climatology is not None else HourlyClimatology.load(REPO / CLIM_PATH)
         self.velocity_reader = None  # set by `nhabe train` for validation forecasts of a velocity run
         self.prior = EvolutionPrior(weights=PRIORS[prior]) if prior else None
-        self.net = SimVP(t_in=(29 if prior else 9) + (N_VEL if velocity else 0) + (N_TIME if time_ctx else 0)
+        self.vel_film, self.cmax_film, self.film_lr_ratio = vel_film, cmax_film, film_lr_ratio
+        self.cmax_reader = None  # nhabe.data.cmax.CmaxReader, set by `nhabe train` / eval_forecaster for B4-cmax
+        self.net = SimVP(t_in=(29 if prior else 9) + (N_VEL if velocity and not vel_film else 0)
+                         + (N_TIME if time_ctx else 0)
                          + (N_CLIM if clim_ctx else 0), t_out=20, c_in=1, t_mid=9, **simvp_args)
         self.film = None
         if film_ctx:
@@ -126,12 +163,15 @@ class ModelB(nn.Module):
             self.film = nn.Sequential(nn.Linear(N_TIME, 64), nn.SiLU(), nn.Linear(64, width))
             nn.init.zeros_(self.film[-1].weight)
             nn.init.zeros_(self.film[-1].bias)
+        width = self.net.t_out * self.net.dec.readout.in_channels
+        self.vfilm = AuxFiLM(width) if vel_film else None
+        self.cfilm = AuxFiLM(width, n_in=N_CMAX) if cmax_film else None
         self.head = ExceedanceHead(c_feat=self.net.dec.readout.in_channels) if exceedance else None
         self.exceedance_thresholds = self.head.thresholds if exceedance else None
         self.train()  # applies the prior's frozen normalisation now, not only after the loop calls train()
 
     def forward_parts(self, x_mm: torch.Tensor, vel: torch.Tensor | None = None, tctx: torch.Tensor | None = None,
-                      clim: torch.Tensor | None = None) -> dict[str, torch.Tensor]:
+                      clim: torch.Tensor | None = None, cmax: torch.Tensor | None = None) -> dict[str, torch.Tensor]:
         """(B, 9, H, W) mm/h [+ vel (B, 13, H, W)] [+ tctx (B, 4)] [+ clim (B, 3, H, W)] -> pred_t (B, 20, H, W) in
         T space, plus the prior's output and the head's logits."""
         if self.velocity and vel is None:
@@ -140,6 +180,8 @@ class ModelB(nn.Module):
             raise ValueError("time-context model needs batch['tctx'] (nhabe.models.context.ContextCrops)")
         if self.clim_ctx and clim is None:
             raise ValueError("climatology model needs batch['clim'] (nhabe.models.context.ContextCrops)")
+        if self.cmax_film and cmax is None:
+            raise ValueError("B4-cmax needs batch['cmax'] (nhabe.data.cmax.CmaxCrops)")
         parts: dict = {}
         if self.prior is not None:
             if self.ckpt_prior and self.training and torch.is_grad_enabled():
@@ -158,9 +200,13 @@ class ModelB(nn.Module):
         if self.time_ctx:  # constant frames
             frames = tctx[:, :, None, None, None].expand(-1, -1, 1, *x_mm.shape[-2:])
             inp = torch.cat((frames.to(inp.dtype), inp), 1)
-        if self.velocity:  # outermost: C's init (c_init) puts the base model's frames, context frames included,
-            inp = torch.cat((vel[:, :, None].to(inp.dtype), inp), 1)  # right after the 13 new ones (D-57)
+        if self.velocity and not self.vel_film:  # outermost: C's init (c_init) puts the base model's frames,
+            inp = torch.cat((vel[:, :, None].to(inp.dtype), inp), 1)  # context frames included, right after (D-57)
         film = self.film(tctx.float()).chunk(2, dim=1) if self.film is not None else None
+        if self.vfilm is not None:
+            film = self.vfilm(vel.to(inp.dtype))
+        if self.cfilm is not None:
+            film = self.cfilm(cmax.to(inp.dtype))
         out, feat = self.net(inp, return_features=True, film=film)
         out = out.squeeze(2)
         parts["pred_t"] = (T(x_evo.clamp(min=0)) + out.float()) if self.prior is not None else out
@@ -169,20 +215,26 @@ class ModelB(nn.Module):
         return parts
 
     def forward_t(self, x_mm: torch.Tensor, vel: torch.Tensor | None = None, tctx: torch.Tensor | None = None,
-                  clim: torch.Tensor | None = None) -> torch.Tensor:
-        return self.forward_parts(x_mm, vel, tctx, clim)["pred_t"]
+                  clim: torch.Tensor | None = None, cmax: torch.Tensor | None = None) -> torch.Tensor:
+        return self.forward_parts(x_mm, vel, tctx, clim, cmax)["pred_t"]
 
     def predict_mm(self, x_mm: torch.Tensor, with_probs: bool = False, vel: torch.Tensor | None = None,
-                   tctx: torch.Tensor | None = None, clim: torch.Tensor | None = None):
-        parts = self.forward_parts(x_mm, vel, tctx, clim)
+                   tctx: torch.Tensor | None = None, clim: torch.Tensor | None = None,
+                   cmax: torch.Tensor | None = None):
+        parts = self.forward_parts(x_mm, vel, tctx, clim, cmax)
         y = torch.expm1(parts["pred_t"].float()).clamp(min=0)
         return (y, torch.sigmoid(parts["logits"].float())) if with_probs else y
 
     def param_groups(self, cfg: TrainConfig) -> dict[str, list[dict]]:
         prior = set(map(id, self.prior.parameters())) if self.prior is not None else set()
-        groups = [{"params": [p for p in self.parameters() if id(p) not in prior]}]
+        branch = self.vfilm or self.cfilm
+        aux = set(map(id, branch.parameters())) if branch is not None else set()
+        groups = [{"params": [p for p in self.parameters() if id(p) not in prior | aux]}]
         if self.prior is not None:
             groups.append({"params": list(self.prior.parameters()), "lr": cfg.lr * PRIOR_LR_RATIO,
+                           "weight_decay": 0.0})
+        if branch is not None:
+            groups.append({"params": list(branch.parameters()), "lr": cfg.lr * self.film_lr_ratio,
                            "weight_decay": 0.0})
         return {"main": groups}
 
@@ -190,7 +242,7 @@ class ModelB(nn.Module):
         """Loss terms ("loss" = the total); with return_parts also forward_parts' dict of the same forward pass
         (model A's joint stage adds its flow-matching loss on top without a second pass through B)."""
         x, y, mask = batch["x"], batch["y"], batch["mask"]
-        parts = self.forward_parts(x, batch.get("vel"), batch.get("tctx"), batch.get("clim"))
+        parts = self.forward_parts(x, batch.get("vel"), batch.get("tctx"), batch.get("clim"), batch.get("cmax"))
         pred_t = parts["pred_t"].float()
         if self.loss_kind == "mse_T":
             n = mask.sum().clamp(min=1)
@@ -227,8 +279,13 @@ class ModelB(nn.Module):
     def load_init(self, state: dict[str, torch.Tensor]) -> None:
         """Start from another run's weights (TrainConfig.init); a velocity model from a model without velocity
         gets its 13 new SimVP inputs zero-initialised, so it starts with the source model's output."""
-        if all(state[k].shape == v.shape for k, v in self.state_dict().items() if k in state):
-            self.load_state_dict(state)
+        own = self.state_dict()
+        if all(state[k].shape == v.shape for k, v in own.items() if k in state):
+            new = [k for k in own if k not in state]
+            if new and all(k.startswith(("vfilm.", "cfilm.")) for k in new) and set(state) <= set(own):
+                self.load_state_dict(state, strict=False)  # C-film, B4-cmax: only the zero-initialised branch is new
+            else:
+                self.load_state_dict(state)
             return
         from .c_init import load_velocity_init
 
@@ -268,6 +325,10 @@ def eval_forecaster(cfg: dict) -> TorchForecaster:
     vreader = None
     if model.velocity:
         vreader = VelocityReader(Path(cfg.get("root", DATA_ROOT)).expanduser())
+    if model.cmax_film:
+        from nhabe.data.cmax import CmaxReader
+
+        model.cmax_reader = CmaxReader(Path(cfg.get("root", DATA_ROOT)).expanduser())
     f = model.forecaster(velocity_reader=vreader)
     f.name, f.checkpoint = cfg.get("name", model.name), model.checkpoint
     return f

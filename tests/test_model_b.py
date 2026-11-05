@@ -297,6 +297,55 @@ def test_prior_rows_keep_the_b0_translator():
     assert c.net.proj.in_channels == 42 * SMALL["hid_s"]
 
 
+# --- C-film (D-59): the velocity through its own encoder into a per-pixel FiLM of the translator output ------------
+
+def test_c_film_starts_as_b4_and_then_reads_the_velocity():
+    src = model(prior="random", exceedance=True).eval()
+    c = model(prior="random", exceedance=True, velocity=True, vel_film=True)
+    assert c.net.t_in == 29  # the velocity is not a SimVP input frame any more
+    c.load_init(src.state_dict())
+    c.eval()
+    x, vel = batch()["x"], torch.randn(2, 13, 32, 32)
+    with torch.no_grad():
+        y_c, p_c = c.predict_mm(x, with_probs=True, vel=vel)
+        y_s, p_s = src.predict_mm(x, with_probs=True)
+        torch.testing.assert_close(y_c, y_s, rtol=1e-4, atol=1e-4)
+        torch.testing.assert_close(p_c, p_s, rtol=1e-4, atol=1e-4)
+        torch.nn.init.normal_(c.vfilm.out.weight, std=0.05)  # a trained branch
+        assert not torch.allclose(c.predict_mm(x, vel=vel), c.predict_mm(x, vel=torch.zeros_like(vel)))
+    with pytest.raises(ValueError, match="velocity"):
+        c.predict_mm(x)
+
+
+def test_c_film_branch_learns_at_ten_times_the_lr_without_weight_decay():
+    c = model(prior="random", exceedance=True, velocity=True, vel_film=True)
+    groups = c.param_groups(c.cfg)["main"]
+    branch = {id(p) for p in c.vfilm.parameters()}
+    film_groups = [g for g in groups if {id(p) for p in g["params"]} == branch]
+    assert len(film_groups) == 1 and film_groups[0]["lr"] == pytest.approx(10 * c.cfg.lr)
+    assert film_groups[0]["weight_decay"] == 0.0
+    assert all(not ({id(p) for p in g["params"]} & branch) for g in groups if g is not film_groups[0])
+
+
+def test_c_film_needs_the_velocity_and_load_init_still_needs_every_base_weight():
+    with pytest.raises(ValueError, match="velocity"):
+        model(vel_film=True)
+    src = model(prior="random", exceedance=True).state_dict()
+    src.pop(next(k for k in src if k.startswith("net.")))
+    with pytest.raises(RuntimeError):
+        model(prior="random", exceedance=True, velocity=True, vel_film=True).load_init(src)
+
+
+def test_simvp_spatial_film_at_another_resolution_is_resized_and_zero_is_plain():
+    torch.manual_seed(0)
+    net = SimVP(t_in=9, t_out=20, **SMALL).eval()
+    x = torch.rand(2, 9, 1, 32, 32)
+    zeros = torch.zeros(2, 20 * SMALL["hid_s"], 5, 5)
+    with torch.no_grad():
+        torch.testing.assert_close(net(x), net(x, film=(zeros, zeros)))
+        assert not torch.allclose(net(x), net(x, film=(zeros + torch.rand_like(zeros), zeros)))
+
+
 def test_facl_row_adds_the_scheduled_term_to_the_weighted_l1():
     from nhabe.data.codec import T
     from nhabe.models.losses import facl_loss, facl_uses_fal

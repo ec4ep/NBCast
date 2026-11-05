@@ -123,6 +123,10 @@ def train(cfg: TrainConfig, model: TrainableModel, reader: EventReader, train_id
         from nhabe.models.context import ContextCrops
 
         ds = ContextCrops(ds, getattr(model, "climatology", None) if getattr(model, "clim_ctx", False) else None)
+    if getattr(model, "cmax_film", False):  # B4-cmax (D-62): reader set by `nhabe train`
+        from nhabe.data.cmax import CmaxCrops
+
+        ds = CmaxCrops(ds, model.cmax_reader)
     sampler = WeightedRandomSampler(ds.sample_weights, num_samples=max(1, cfg.max_steps - step) * cfg.batch_size,
                                     replacement=True, generator=torch.Generator().manual_seed(cfg.seed + step))
     loader = DataLoader(ds, batch_size=cfg.batch_size, sampler=sampler, num_workers=cfg.num_workers,

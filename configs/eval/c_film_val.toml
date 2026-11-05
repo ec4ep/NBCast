@@ -1,0 +1,9 @@
+# c_film (direction C with the velocity FiLM branch, D-39, D-59) on the val cases with velocity; groups = life-cycle stage (D-39: main comparison
+# C vs C-base on initiation + growth). M4.
+model = "model_b"
+split = "val"
+subset = "velocity"
+train_config = "configs/train/c_film.toml"
+ckpt = "selected"
+out = "runs/eval/c_film/val"
+groups = "runs/lifecycle/val.json"

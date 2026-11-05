@@ -1,0 +1,9 @@
+# c_film (direction C with the velocity FiLM branch, D-39, D-59) on the val_indep cases with velocity; groups = life-cycle stage (D-39: main comparison
+# C vs C-base on initiation + growth). M4.
+model = "model_b"
+split = "val_indep"
+subset = "velocity"
+train_config = "configs/train/c_film.toml"
+ckpt = "selected"
+out = "runs/eval/c_film/val_indep"
+groups = "runs/lifecycle/val_indep.json"

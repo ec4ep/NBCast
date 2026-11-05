@@ -1,0 +1,7 @@
+# B4-cmax (D-62) on val_indep, the checkpoint chosen on all val (runs/b4_cmax/selected.json), full metrics.
+model = "model_b"
+split = "val_indep"
+train_config = "configs/train/b4_cmax.toml"
+ckpt = "selected"
+out = "runs/eval/b4_cmax/val_indep"
+groups = "runs/lifecycle/val_indep_stagehour.json"  # as b4_val*.toml
