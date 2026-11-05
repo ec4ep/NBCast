@@ -1,0 +1,40 @@
+# D-55 (04/11): the 25 % pair moved to the laptop with the laptop settings of the 10/50 % points (D-49), so the
+# 10/25/50 % points share one protocol; new run names because the laptop keeps the D-44 reference runs
+# runs/d_mrms_25 (unequal steps). Identical to d_mrms_50.toml except run and days_fraction.
+# Trained on the personal laptop (D-44): same max_steps as on the GPU host, max_hours raised so the step cap
+# binds, ckpt_prior (exact) to fit 6 GB.
+# D-49 (02/11): no validation in the loop (on the 6 GB laptop each 512² pass left the training 3x slower and the
+# final choice on all val took ~23 h); max_hours 30 so the 10000-step cap binds; the loop scores the last checkpoint
+# once on val_indep (select_split), the official evals score it on val and val_indep.
+# Axis D (D-01, SPEC S7): B = B4 on B1 with the evolution prior initialised from the MRMS weights ("pretrain -> fine-tune"),
+# trained on 25 % of the train days (D-27, D-55); everything else as configs/train/b4.toml (on B1, which won B1 vs B2 on 27/10).
+# Budget: 6 h cap (D-27) minus 3 h for the best-vs-last choice on all val (~1.5 s/case) leaves ~3 h of
+# training, the same for both runs and for every fraction (equal compute, only the data changes); the
+# 100 % + pretrain point is the main B run, 100 % from scratch is d_random_100.
+run = "d_mrms_25_lap"
+model = "model_b"
+lr = 1e-3  # SPEC §7.3 (OpenSTL)
+weight_decay = 0.05
+batch_size = 2
+crop = 256
+max_steps = 10000  # (6 - 3 reserve - ~0.3 h validation) h at ~0.9 s/iter (b4_smoke_v3), with margin
+max_hours = 30.0  # D-49: the step cap binds (10000 x <= 6 s/it)
+final_reserve_h = 1.5  # one scoring of the last checkpoint on val_indep
+val_every = 1000000000  # D-49: none in the loop
+log_every = 50
+seed = 0
+days_fraction = 0.25  # nested 25 % of train days, seed 0 (M0-03); the same days for both runs
+
+[model_args]
+select_split = "val_indep"  # D-49
+ckpt_prior = true  # D-44: recompute the prior in backward (exact), 5.6 -> 5.0 GiB
+loss = "wl1"
+prior = "mrms"
+lam_evo = 0.1
+grad_checkpoint = true
+exceedance = true
+lam_cls = 0.1
+hid_s = 64
+hid_t = 256
+n_s = 4
+n_t = 8

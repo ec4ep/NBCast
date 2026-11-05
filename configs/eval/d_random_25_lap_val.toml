@@ -1,0 +1,7 @@
+# axis D, from scratch, 25 % of days, laptop settings (configs/train/d_random_25_lap.toml, D-55): the last
+# checkpoint (runs/d_random_25_lap/selected.json), full metrics.
+model = "model_b"
+split = "val"
+train_config = "configs/train/d_random_25_lap.toml"
+ckpt = "selected"
+out = "runs/eval/d_random_25_lap/val"
