@@ -27,22 +27,35 @@ trước, trả lời câu hỏi yếu tố nào thật sự quan trọng cho d�
     align: (left, left),
     stroke: 0.4pt + gray,
     table.header[*Thời gian*][*Công việc*],
-    [03–04/11], [Tốc độ trên RTX 3060; B4 trên `val_indep`; seed 1 và 2 của B4],
-    [04–05/11], [Trục D mức 25 % (pretrain và từ đầu); chấm các seed và trục D],
-    [05–06/11], [Hướng C: C-base và C, chấm theo giai đoạn vòng đời],
-    [đến 07/11], [Trục D mức 10 % và 50 % (máy thứ hai); dự phòng chạy lại],
-    [08–09/11], [Đóng băng mô hình; chấm test một lần; xuất bảng và hình],
-    [10–23/11], [Hoàn thiện luận văn theo kết quả test],
-    [24–26/11], [Sửa bài, chuẩn bị trình bày; hạn nộp 26/11],
+    [đến 07/11], [Seed, trục D, hướng C (kể cả C-film), B4+GAN, xác suất hiệu chỉnh bằng khí hậu, B4-cmax: xong],
+    [07–10/11], [Báo cáo 3 tầng với P_opt (D-64); FACL + ngữ cảnh trên hai backbone (D-65); tải Himawari, mô hình
+      thêm vệ tinh và đối chứng vệ tinh xáo trộn (D-66)],
+    [10–16/11], [Cấu hình thắng: thêm 2 seed và ensemble; hiệu chỉnh xác suất của nhánh vượt ngưỡng; vệ tinh trên
+      backbone còn lại nếu cần],
+    [17–22/11], [Dự phòng chạy lại; chốt mô hình cuối theo luật đã đăng ký (P_QM và P_opt trên val, kiểm tra trên
+      `val_indep`)],
+    [23–24/11], [Đóng băng; chấm test một lần (máy GPU + laptop); xuất bảng và hình],
+    [25–30/11], [Hoàn thiện luận văn theo kết quả test; hạn nộp coi như 30/11 (nộp đầu tháng 12)],
   ),
-  caption: [Kế hoạch đến hạn nộp.],
+  caption: [Kế hoạch đến hạn nộp (cập nhật 07/11).],
 )
 
 == Hướng phát triển
 
-- Thêm nguồn thông tin ngoài reflectivity: vệ tinh (Himawari), sản phẩm NWP (độ ẩm, CAPE), vận tốc Doppler đã khử gấp.
-- Pretrain trên nhiều radar trong khu vực rồi fine-tune cho từng radar.
-- Hiệu chỉnh hậu kỳ theo giờ và theo lead như một bước rẻ, tách khỏi mô hình.
+Các hướng để dành có chủ đích (D-67, 07/11); vệ tinh Himawari và hiệu chỉnh ngưỡng theo lead đang được làm trong luận
+văn (D-64, D-66) nên không còn trong danh sách.
+
+- Trường môi trường từ NWP (CAPE, độ ẩm cột, gió tầng thấp) lấy từ bản dự báo phát hành ≥ 6 giờ trước t#sub[0] (GFS);
+  ERA5 chỉ làm cận trên vì cửa sổ đồng hóa 12 giờ đã chứa chính các cơn dông cần dự báo. Bằng chứng ở 1–3 giờ còn yếu.
+- Mở rộng vệ tinh: miền rộng hơn tầm radar, hiệu chỉnh thị sai (đỉnh mây sâu lệch 10–13 km), thêm kênh, pretrain bộ mã
+  hóa ảnh vệ tinh trên SEVIR.
+- Sét (WWLLN, GLD360 là dữ liệu thương mại), vận tốc Doppler đã khử gấp, ghép nhiều radar Việt Nam.
+- Pretrain trên radar ở vùng khí hậu gần hơn (HKO-7, Thượng Hải 2020, MRMS Caribbean/Guam); prior pretrain trên dữ liệu
+  Mỹ chỉ hơn prior ngẫu nhiên, không hơn mô hình bỏ prior.
+- Mô hình khuếch tán làm tinh phần dư (CasCast, DiffCast): vượt một GPU 12 GB; lợi ích giảm trên backbone mạnh.
 - Học trong hệ quy chiếu Lagrange (kiểu L-CNN): dời cả 9 khung quá khứ về vị trí tại t#sub[0] theo trường chuyển động
   rồi để mạng chỉ học phần tăng/giảm cường độ; luận văn mới làm một phần ý này (B3/B4 học phần dư trên dự báo đã dời).
-- Đánh giá bằng lượng mưa trạm đo để kiểm tra quan hệ Z–R.
+- Loss nhắm vào CSI (soft-CSI), loss phân vị theo lead, chưng cất ngắn → dài (SimCast); TTA xoay/lật cho mô hình
+  đẳng biến (bờ biển và gió mùa phá đối xứng).
+- Đánh giá bằng lượng mưa trạm đo để kiểm tra quan hệ Z–R; hiệu chỉnh isotonic cho xác suất vượt ngưỡng; dự báo viên
+  chấm mù; chạy thời gian thực với độ trễ dữ liệu thật.

@@ -8,7 +8,7 @@
 #prelim[Toàn bộ chương này là kết quả trên tập validation: `val` (3.373 ca) và `val_indep` (353 ca độc lập). Checkpoint
   của các mô hình học được chọn trên val, nên số trên val hơi lạc quan như nhau cho mọi mô hình học được; `val_indep`
   là tập con của val nên cũng không độc lập hoàn toàn với bước chọn checkpoint. Kết quả chính thức của luận văn là lần
-  chấm test duy nhất (dự kiến 08–09/11/2026). Trong các bảng hiệu, số in đậm là hiệu có CI 95 % không chứa 0. Khoảng
+  chấm test duy nhất (dự kiến 23–24/11/2026). Trong các bảng hiệu, số in đậm là hiệu có CI 95 % không chứa 0. Khoảng
   tin cậy: block bootstrap vòng theo ngày, khối 5 ngày, #int-vi(R.bootstrap.reps) lần lặp.]
 
 == Các phương pháp đối chứng
@@ -171,5 +171,5 @@ kết quả âm. STLDM, kể cả sau khi train lại denoiser trên latent đã
 
 == Kết quả trên tập test
 
-#pending[08–09/11/2026][Lần chấm test duy nhất cho các mô hình đã đóng băng (@sec-test). Bảng chính
+#pending[23–24/11/2026][Lần chấm test duy nhất cho các mô hình đã đóng băng (@sec-test). Bảng chính
   của luận văn sẽ là bảng này.]

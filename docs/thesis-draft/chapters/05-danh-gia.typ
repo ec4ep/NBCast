@@ -68,7 +68,7 @@ hình chấm (so bằng sha256), ngược lại chương trình từ chối.
 - Mỗi mô hình được tuyên bố trong luận văn được đóng băng bằng một config ghim checkpoint theo sha256. Test chỉ được
   chấm *một lần* cho mỗi mô hình đóng băng, và mọi lần truy cập test được ghi vào một log chỉ-ghi-thêm.
 
-#pending[08–09/11/2026][Đóng băng và chấm test. Danh sách dự kiến: các đối chứng (persistence, LK, S-PROG, STEPS và
+#pending[23–24/11/2026][Đóng băng và chấm test. Danh sách dự kiến: các đối chứng (persistence, LK, S-PROG, STEPS và
   STLDM trên `test_indep`, NowcastNet zero-shot 1 km và 2 km, NowcastNet-FT hai bước, B0), B4 với 3 seed, B4-ctx, C và
   C-base. Các hàng ablation B1–B3, B4-time và trục D chỉ báo trên val.]
 
