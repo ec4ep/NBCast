@@ -6,3 +6,4 @@ train_configs = ["configs/train/b4.toml", "configs/train/b4_seed1.toml", "config
 name = "b4_ens"
 out = "runs/eval/b4_ens/val"
 groups = "runs/lifecycle/val_stagehour.json"  # as b4_val*.toml
+workers = 3  # speed only (identical numbers, not in model_id): evals are CPU-bound, GPU ~40 % busy (06/11)

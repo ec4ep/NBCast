@@ -5,3 +5,4 @@ split = "val_indep"
 train_config = "configs/train/b4_seed1.toml"
 ckpt = "selected"
 out = "runs/eval/b4_seed1/val_indep"
+workers = 3  # speed only (identical numbers, not in model_id): evals are CPU-bound, GPU ~40 % busy (06/11)

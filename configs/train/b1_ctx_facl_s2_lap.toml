@@ -1,0 +1,30 @@
+# Seed 2 of b1_ctx_facl (D-65) on the personal laptop (user 07/11: share the work so the plan ends sooner).
+# Identical to configs/train/b1_ctx_facl.toml except: seed; grad_checkpoint (exact, to fit 6 GB); D-49 laptop
+# protocol (no validation in the loop, last checkpoint, max_hours high so the 60000-step cap binds).
+run = "b1_ctx_facl_s2_lap"
+model = "model_b"
+lr = 1e-3  # SPEC §7.3 (OpenSTL)
+weight_decay = 0.05
+batch_size = 2
+crop = 256
+max_steps = 60000  # as b1_ctx_facl on the GPU host
+max_hours = 40.0  # D-49 style: the step cap binds on the laptop
+final_reserve_h = 2.0  # one scoring of the last checkpoint on val_indep
+val_every = 1000000000  # D-49: no validation in the loop on the 6 GB laptop
+log_every = 50
+seed = 2
+
+[model_args]
+select_split = "val_indep"  # D-49: nothing to choose, the last checkpoint
+grad_checkpoint = true  # exact (tests): 6 GB laptop
+film_ctx = true  # D-50
+clim_ctx = true  # D-50
+loss = "wl1"
+facl = 0.005  # measured 30/10, see the header
+facl_alpha = 0.1  # FACL paper's suggested 0.1-0.2
+exceedance = true  # D-34, as B4
+lam_cls = 0.1
+hid_s = 64
+hid_t = 256
+n_s = 4
+n_t = 8

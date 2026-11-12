@@ -1,0 +1,9 @@
+# Frozen from b4_val.toml for the single test scoring (D-31). Do not edit.
+model = "model_b"
+split = "test_indep"
+train_config = "configs/train/b4.toml"
+ckpt = "runs/b4/ckpt_best.pt"
+out = "runs/eval/b4/test_indep"
+workers = 3
+ckpt_sha256 = "5cd03a3a97d9ff0d0d1121ac746c7ecd15583d18b82860cdfb3148040ba19766"
+frozen = true

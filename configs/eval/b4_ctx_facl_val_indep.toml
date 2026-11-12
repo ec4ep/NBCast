@@ -1,0 +1,8 @@
+# b4_ctx_facl (configs/train/b4_ctx_facl.toml, D-65), the checkpoint chosen on all val, full metrics + stage x time groups.
+model = "model_b"
+split = "val_indep"
+train_config = "configs/train/b4_ctx_facl.toml"
+ckpt = "selected"
+out = "runs/eval/b4_ctx_facl/val_indep"
+groups = "runs/lifecycle/val_indep_stagehour.json"
+workers = 3  # speed only (identical numbers, not in model_id)

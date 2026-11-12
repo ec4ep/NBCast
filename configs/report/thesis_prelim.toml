@@ -25,6 +25,15 @@ runs = [
   "runs/eval/b4_time/val",
   "runs/eval/b4_ctx/val",
   "runs/eval/d_random_100/val",          # axis D, 100 % from scratch (same 32k steps as B4)
+  "runs/eval/b4_seed1/val",              # B4 seeds (D-27); seed 1 scored on the laptop (D-54)
+  "runs/eval/b4_seed2/val",
+  "runs/eval/b4_ens/val",                # the three seeds as one ensemble (D-58)
+  "runs/eval/d_mrms_10/val",             # axis D 10/25/50 %, pretrain vs scratch, 10000 steps, laptop settings
+  "runs/eval/d_random_10/val",           # (D-49, D-55, D-56); the 10/50 % pairs scored on the laptop
+  "runs/eval/d_mrms_25_lap/val",
+  "runs/eval/d_random_25_lap/val",
+  "runs/eval/d_mrms_50/val",
+  "runs/eval/d_random_50/val",
   # --- val_indep (353 independent cases): ensembles, STEPS and STLDM (*_indep only, D-32, D-41)
   "runs/eval/persistence/val_indep",
   "runs/eval/lk_b0/val_indep",
@@ -43,6 +52,16 @@ runs = [
   "runs/eval/b4_time/val_indep",
   "runs/eval/b4_ctx/val_indep",
   "runs/eval/d_random_100/val_indep",
+  "runs/eval/b4/val_indep",
+  "runs/eval/b4_seed1/val_indep",
+  "runs/eval/b4_seed2/val_indep",
+  "runs/eval/b4_ens/val_indep",
+  "runs/eval/d_mrms_10/val_indep",
+  "runs/eval/d_random_10/val_indep",
+  "runs/eval/d_mrms_25_lap/val_indep",
+  "runs/eval/d_random_25_lap/val_indep",
+  "runs/eval/d_mrms_50/val_indep",
+  "runs/eval/d_random_50/val_indep",
   "runs/eval/a_head/val_indep",          # A chain (closed, D-52): head on B4, unweighted FM
   "runs/eval/a_head_w/val_indep",        # weighted FM, cap 24
   "runs/eval/a_head_w8/val_indep",       # weighted FM, cap 8
@@ -50,7 +69,8 @@ runs = [
 # ablation steps and extension rows, each against the row it adds to
 pairs = [["b1", "b0"], ["b2", "b1"], ["b2_facl", "b1"], ["b3", "b1"], ["b4", "b3"], ["b4_time", "b4"],
          ["b4_ctx", "b4"], ["b4_ctx", "b4_time"], ["b4", "d_random_100"], ["b4_ctx", "nowcastnet_ft_gan"],
-         ["b3", "d_random_100"]]
+         ["b3", "d_random_100"], ["d_mrms_10", "d_random_10"], ["d_mrms_25_lap", "d_random_25_lap"],
+         ["d_mrms_50", "d_random_50"]]
 [combine]  # life-cycle stage x local hour of t0 (diagnostic 30/10) summed back to the D-39 stages
 "initiation+growth" = ["initiation-morning", "initiation-midday", "initiation-evening", "initiation-night",
                        "growth-morning", "growth-midday", "growth-evening", "growth-night"]

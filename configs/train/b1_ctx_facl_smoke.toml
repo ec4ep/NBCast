@@ -1,0 +1,33 @@
+# Smoke of b1_ctx_facl (07/11): path end to end, VRAM and s/iter. Not reported.
+# B1-ctx-FACL (D-65, user 07/11): the no-prior backbone of B1/B2-FACL with the three ingredients that each gained
+# ~+0.003 P_opt on val (07/11 analysis, D-64): FACL (as B2-FACL: 0.005, the authors' schedule, alpha 0.1), the B4-ctx
+# context (time FiLM + 3 hourly-climatology frames, D-50) and the exceedance head of B4 (BCE + Dice, 0.1, D-34).
+# Pair of b4_ctx_facl.toml: the two differ only in the NowcastNet evolution prior (and each keeps its family's
+# step count / budget: 60k steps at ~0.45 s/iter here, as B1/B2-FACL; 12 GPU-h cap, same seed).
+# FACL weight not re-probed for the ctx/head variant (D-45 probe: ~0.30 gradient share at 0.005 on B1).
+run = "b1_ctx_facl_smoke"
+model = "model_b"
+lr = 1e-3  # SPEC §7.3 (OpenSTL)
+weight_decay = 0.05
+batch_size = 2
+crop = 256
+max_steps = 60
+max_hours = 0.5
+final_reserve_h = 0.1
+val_every = 50
+val_limit = 4
+log_every = 50
+seed = 0
+
+[model_args]
+film_ctx = true  # D-50
+clim_ctx = true  # D-50
+loss = "wl1"
+facl = 0.005  # measured 30/10, see the header
+facl_alpha = 0.1  # FACL paper's suggested 0.1-0.2
+exceedance = true  # D-34, as B4
+lam_cls = 0.1
+hid_s = 64
+hid_t = 256
+n_s = 4
+n_t = 8

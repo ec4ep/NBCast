@@ -5,3 +5,4 @@ train_config = "configs/train/b4_cmax.toml"
 ckpt = "selected"
 out = "runs/eval/b4_cmax/val"
 groups = "runs/lifecycle/val_stagehour.json"  # as b4_val*.toml
+workers = 3  # speed only (identical numbers, not in model_id): the eval was CPU-bound, GPU ~40 % busy (06/11)

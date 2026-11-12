@@ -1,0 +1,31 @@
+# B4-ctx-FACL (D-65, user 07/11): B4-ctx (D-50) + FACL exactly as B2-FACL (0.005, the authors' schedule, alpha 0.1).
+# Pair of b1_ctx_facl.toml: the two differ only in the NowcastNet evolution prior. Same seed, steps (32k), budget
+# as B4/B4-ctx. FACL weight not re-probed with the prior (D-45 probe on B1: ~0.30 gradient share at 0.005).
+run = "b4_ctx_facl"
+model = "model_b"
+lr = 1e-3  # SPEC §7.3 (OpenSTL)
+weight_decay = 0.05
+batch_size = 2
+crop = 256
+max_steps = 32000  # (12 - 3 reserve - ~0.5 h validation) h at ~0.9 s/iter, with margin
+max_hours = 12.0
+final_reserve_h = 3.0
+val_every = 8000
+log_every = 50
+seed = 0
+
+[model_args]
+film_ctx = true  # D-50
+clim_ctx = true  # D-50
+loss = "wl1"
+facl = 0.005  # as B2-FACL (D-45)
+facl_alpha = 0.1
+prior = "mrms"
+lam_evo = 0.1
+grad_checkpoint = true
+exceedance = true
+lam_cls = 0.1
+hid_s = 64
+hid_t = 256
+n_s = 4
+n_t = 8

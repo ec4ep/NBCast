@@ -1,0 +1,8 @@
+# b1_ctx_facl_sat (configs/train/b1_ctx_facl_sat.toml, D-66), the checkpoint chosen on all val, full metrics + stage x time groups.
+model = "model_b"
+split = "val"
+train_config = "configs/train/b1_ctx_facl_sat.toml"
+ckpt = "selected"
+out = "runs/eval/b1_ctx_facl_sat/val"
+groups = "runs/lifecycle/val_stagehour.json"
+workers = 3  # speed only (identical numbers, not in model_id)

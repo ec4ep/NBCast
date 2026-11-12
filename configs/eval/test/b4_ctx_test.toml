@@ -1,0 +1,9 @@
+# Frozen from b4_ctx_val.toml for the single test scoring (D-31). Do not edit.
+model = "model_b"
+split = "test"
+train_config = "configs/train/b4_ctx.toml"
+ckpt = "runs/b4_ctx/ckpt_best.pt"
+out = "runs/eval/b4_ctx/test"
+workers = 3
+ckpt_sha256 = "fa1e1c2698f090347ed6f990eb664afe579faba9cd995663603690dd84751830"
+frozen = true

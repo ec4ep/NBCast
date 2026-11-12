@@ -1,0 +1,16 @@
+# Direction C (Doppler) on the cases with CD2 velocity (2343 val, 245 val_indep), its own report: these rows
+# cannot be paired with the all-case rows of thesis_prelim. Reference = C-base (B4 continued on these cases).
+# Main comparison (D-39): P on initiation + growth.
+name = "thesis_c"
+title = "Direction C (Doppler) on the val cases with velocity (Nhà Bè, NHB_CD1_hyb)"
+reference = "c_base"
+runs = [
+  "runs/eval/c_base/val", "runs/eval/c/val", "runs/eval/c_base_ctx/val", "runs/eval/c_ctx/val",
+  "runs/eval/c_base/val_indep", "runs/eval/c/val_indep", "runs/eval/c_base_ctx/val_indep", "runs/eval/c_ctx/val_indep",
+]
+# C v1 (D-52), C on B4-ctx (D-57), and the context with the velocity (D-57 H3)
+pairs = [["c", "c_base"], ["c_ctx", "c_base_ctx"], ["c_ctx", "c"], ["c_base_ctx", "c_base"]]
+exploratory = ["initiation"]
+
+[combine]
+"initiation+growth" = ["initiation", "growth"]

@@ -1,0 +1,34 @@
+# Seed 2 of b1_ctx_facl (D-68), moved from the laptop to the GPU host on 07/11 (user: balance the two queues,
+# the host is ~3.5x faster). Identical to b1_ctx_facl.toml except the seed; the ensemble uses the last checkpoints.
+# B1-ctx-FACL (D-65, user 07/11): the no-prior backbone of B1/B2-FACL with the three ingredients that each gained
+# ~+0.003 P_opt on val (07/11 analysis, D-64): FACL (as B2-FACL: 0.005, the authors' schedule, alpha 0.1), the B4-ctx
+# context (time FiLM + 3 hourly-climatology frames, D-50) and the exceedance head of B4 (BCE + Dice, 0.1, D-34).
+# Pair of b4_ctx_facl.toml: the two differ only in the NowcastNet evolution prior (and each keeps its family's
+# step count / budget: 60k steps at ~0.45 s/iter here, as B1/B2-FACL; 12 GPU-h cap, same seed).
+# FACL weight not re-probed for the ctx/head variant (D-45 probe: ~0.30 gradient share at 0.005 on B1).
+run = "b1_ctx_facl_s2"
+model = "model_b"
+lr = 1e-3  # SPEC §7.3 (OpenSTL)
+weight_decay = 0.05
+batch_size = 2
+crop = 256
+max_steps = 60000  # (12 - 2.5 reserve - ~1 h validation) h at ~0.45 s/iter, with margin
+max_hours = 18.0  # grad_checkpoint makes it ~0.7 s/iter: the 60000-step cap must bind, as for seed 0
+final_reserve_h = 2.5
+val_every = 7500
+log_every = 50
+seed = 2
+
+[model_args]
+grad_checkpoint = true  # exact (tests); 09/11 the first try ran out of the 12 GB at step 0 (seed 0 peaked 10.1 GB)
+film_ctx = true  # D-50
+clim_ctx = true  # D-50
+loss = "wl1"
+facl = 0.005  # measured 30/10, see the header
+facl_alpha = 0.1  # FACL paper's suggested 0.1-0.2
+exceedance = true  # D-34, as B4
+lam_cls = 0.1
+hid_s = 64
+hid_t = 256
+n_s = 4
+n_t = 8

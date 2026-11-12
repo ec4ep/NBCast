@@ -1,0 +1,10 @@
+# Frozen from b4_ens_val.toml for the single test scoring (D-31). Do not edit.
+model = "model_b_ens"
+split = "test"
+train_configs = ["configs/train/b4.toml", "configs/train/b4_seed1.toml", "configs/train/b4_seed2.toml"]
+name = "b4_ens"
+out = "runs/eval/b4_ens/test"
+workers = 3
+ckpts = ["runs/b4/ckpt_best.pt", "runs/b4_seed1/ckpt_last.pt", "runs/b4_seed2/ckpt_best.pt"]
+ckpt_sha256s = ["5cd03a3a97d9ff0d0d1121ac746c7ecd15583d18b82860cdfb3148040ba19766", "fc83b368f9e2cf2654b11b5b760fc6af629edcc9bba78026a4007e0bcf0f77ea", "92a8666616d14508eb3bc5539b60a2071c33e7a22b3a5019d886d55ee2d660b6"]
+frozen = true

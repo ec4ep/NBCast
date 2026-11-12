@@ -1,0 +1,9 @@
+# D-69 inference ablation: the satellite model b1_ctx_facl_sat scored with ANOTHER day's satellite (same month, same times;
+# the day permutation of the shuffled control). If its scores do not drop, it does not use case-specific satellite.
+model = "model_b"
+split = "val"
+train_config = "configs/train/b1_ctx_facl_sat.toml"
+ckpt = "selected"
+sat_shuffle = 1
+out = "runs/eval/b1_ctx_facl_sat_shufin/val"
+workers = 3  # speed only (identical numbers, not in model_id)

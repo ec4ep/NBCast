@@ -6,3 +6,4 @@ members = ["configs/eval/b4_val.toml", "configs/eval/nowcastnet_ft_gan_val.toml"
 name = "b4_gan"
 out = "runs/eval/b4_gan/val"
 groups = "runs/lifecycle/val_stagehour.json"  # as b4_val*.toml
+workers = 3  # speed only (identical numbers, not in model_id): evals are CPU-bound, GPU ~40 % busy (06/11)

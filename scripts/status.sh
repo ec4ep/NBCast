@@ -105,18 +105,47 @@ for log in [*Path("runs").glob("*/stdout.log"), *Path("runs").glob("grid*/*.log"
             speed[name] = s
 
 
-def case_speed(model: str) -> tuple[float, str]:
-    if model in speed:
-        return speed[model], "past run"
-    hits = [s for name, s in speed.items() if name.startswith(model + "_")]
-    return (max(hits), "past runs") if hits else (S_CASE, "default")
-
-
 def toml(path: str) -> dict:
     try:
         return tomllib.loads(Path(path).read_text())
     except (OSError, tomllib.TOMLDecodeError):
         return {}
+
+
+def forecaster_name(cfg: dict) -> str:
+    """The name its progress lines carry: `name`, else the model directory of `out` (runs/eval/<name>/<split>)."""
+    return str(cfg.get("name") or (Path(cfg["out"]).parent.name if cfg.get("out") else cfg.get("model", "?")))
+
+
+# model type (model_b, nowcastnet_ft, ...) of every forecaster name with an eval config, for a type's median speed
+kind = {forecaster_name(c): str(c.get("model", "?")) for c in map(toml, map(str, Path("configs/eval").glob("*.toml")))}
+
+
+def case_speed(cfg: dict) -> tuple[float, str]:
+    """s/case on this machine: the model's own past eval, else the median of its type's past evals here (a seed
+    ensemble: its members' type times their number; a mixture: the sum of its members), else the default."""
+    name, model = forecaster_name(cfg), str(cfg.get("model", "?"))
+    if name in speed:
+        return speed[name], "past run"
+    if cfg.get("members"):
+        parts = [case_speed(toml(m))[0] for m in cfg["members"]]
+        return sum(parts), "sum of its models"
+    n = len(cfg.get("train_configs") or [None])
+    same = sorted(s for f, s in speed.items() if kind.get(f) == ("model_b" if model == "model_b_ens" else model))
+    if same:
+        return n * same[len(same) // 2], f"median of {len(same)} {model} evals here" + (f" x{n}" if n > 1 else "")
+    return S_CASE, "default"
+
+
+def machine_s_it() -> tuple[float, str]:
+    """Median s/iter of the finished training runs on this machine (>= 1000 steps), else the default."""
+    its = []
+    for log in Path("runs").glob("*/log.jsonl"):
+        rows = [r for r in map(json.loads, log.read_text().splitlines() or []) if "s_per_iter" in r]
+        if rows and rows[-1].get("step", 0) >= 1000:
+            its.append(rows[-1]["s_per_iter"])
+    its.sort()
+    return (its[len(its) // 2], f"median of {len(its)} runs here") if its else (S_IT, "default")
 
 
 def eval_configs(cmd: str) -> list[str]:
@@ -150,7 +179,7 @@ def eval_hours(cmd: str, started: float | None, log: Path) -> tuple[float, str]:
         else:
             n = int(cfg.get("limit") or 0) or CASES.get(cfg.get("split", "val"), CASES["val"])
             # the rest of a running chain goes at the speed it runs at now (same model, same GPU sharing)
-            s, basis = (last[0][3], "now") if last else case_speed(str(cfg.get("model", "?")))
+            s, basis = (last[0][3], "now") if last else case_speed(cfg)
             total += n * s / 3600
             notes.append(f"{Path(path).stem} {n}x{s:.1f}s ({basis})")
         current = False
@@ -184,12 +213,13 @@ def train_hours(cmd: str, running: bool) -> tuple[float, str]:
 
 
 def smoke_speed(run: str) -> tuple[float, str]:
-    """s/iter of the run's smoke (runs/<run>_smoke*/log.jsonl, the latest one that trained), else the default."""
+    """s/iter of the run's smoke (runs/<run>_smoke*/log.jsonl, the latest one that trained), else this machine's
+    median of finished runs."""
     for log in sorted(Path("runs").glob(f"{run}_smoke*/log.jsonl"), key=lambda p: p.stat().st_mtime, reverse=True):
         rows = [r for r in map(json.loads, log.read_text().splitlines()) if "s_per_iter" in r]
         if rows:
             return rows[-1]["s_per_iter"], log.parent.name
-    return S_IT, "default"
+    return machine_s_it()
 
 
 def exit_code(name: str) -> str | None:
@@ -210,6 +240,10 @@ def estimate(name: str, cmd: str) -> tuple[float, str, float | None]:
         h, note = train_hours(cmd, started is not None)
     elif "nhabe eval " in cmd:
         h, note = eval_hours(cmd, started, Path("runs") / name / "stdout.log")
+    elif "probblend dump" in cmd:  # one forecast per val case, as an eval
+        cfg = toml(eval_configs(cmd)[0]) if eval_configs(cmd) else {}
+        s, basis = case_speed(cfg)
+        h, note = CASES["val"] * s / 3600, f"val {CASES['val']}x{s:.1f}s ({basis})"
     else:
         h, note = OTHER_H, "default"
     return h, note, started
@@ -311,10 +345,44 @@ for proc in Path("/proc").iterdir():
     if len(args) < 4 or args[1:4] != ["-m", "nhabe", "eval"] or "/runs/" not in out or out.endswith("/stdout.log"):
         continue
     lines = progress_lines(Path(out))
+    started = os.stat(proc).st_mtime  # /proc/<pid> appears when the process starts
     if lines:
         _, i, n, s = lines[-1]
-        started = os.stat(proc).st_mtime  # /proc/<pid> appears when the process starts
         print(f"{fmt(started)} -> {fmt(now + (n - i) * s)}  running {bar(i / n)}  {Path(args[4]).stem:24s} "
               f"~{(n - i) * s / 3600:5.2f} h left  {i}/{n} cases at {s:.1f} s/case, outside the queue "
               f"({Path(out).parent.name})")
+    else:  # the first progress line comes after 100 cases (~2 h for STLDM): use the runner's timing on val, if any
+        stem, ran = Path(args[4]).stem, (now - started) / 3600
+        cfg = toml(str(Path(os.readlink(proc / "cwd")) / args[4]))  # relative to the process, e.g. ~/nhabe-test
+        n = CASES.get(str(cfg.get("split", "val")), CASES["val"])
+        bench = [float(m[2]) for log in (Path.home() / "nhabe-test").glob("runs/*test/log")
+                 for m in re.finditer(r"(?m)^\S+ (\S+): ([0-9.]+) s/case on", log.read_text(errors="replace"))
+                 if stem.startswith(m[1] + "_")]
+        if bench:
+            left = max(n * bench[-1] / 3600 - ran, 0)
+            print(f"{fmt(started)} -> {fmt(now + left * 3600)}  running {bar(ran / (ran + left))}  {stem:24s} "
+                  f"~{left:5.2f} h left  {n} cases at ~{bench[-1]:.0f} s/case (timed on val), running for {ran:.2f} h, "
+                  f"outside the queue ({Path(out).parent.name})")
+        else:
+            print(f"{fmt(started)} -> ?            running {bar(0)}  {stem:24s} running for {ran:.2f} h, time left "
+                  f"unknown until the first progress line (at 100 cases), outside the queue ({Path(out).parent.name})")
+
+# test runners of the test-only copy (~/nhabe-test, laptop 05/11): scripts alive and the end of their logs
+test_dir = Path.home() / "nhabe-test"
+if test_dir.exists():
+    runners = []
+    for proc in Path("/proc").iterdir():
+        try:
+            argv = [a.decode(errors="replace") for a in (proc / "cmdline").read_bytes().split(b"\0") if a]
+        except OSError:
+            continue
+        if len(argv) == 2 and argv[0] == "bash" and re.fullmatch(r"run_\w+_tests(_\d+)?\.sh", argv[1]):
+            runners.append(argv[1])
+    print()
+    print(f"== test runners in {test_dir}: {', '.join(sorted(runners)) or 'none running'}")
+    for log in sorted(test_dir.glob("runs/*test/log")):
+        tail = log.read_text(errors="replace").splitlines()[-3:]
+        print(f"-- {log.parent.name} ({len(list(log.parent.glob('*.done')))} configs done):")
+        for line in tail:
+            print(f"   {line}")
 EOF

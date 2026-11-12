@@ -1,0 +1,10 @@
+# b1_ctx_facl ensemble (D-68): seeds 0, 1 (laptop), 2, one member each, the LAST checkpoint of every seed (one rule
+# for all members); scored as an ensemble (PMM, CRPS; D-32), exceedance probability = mean of the heads.
+model = "model_b_ens"
+split = "val"
+train_configs = ["configs/train/b1_ctx_facl.toml", "configs/train/b1_ctx_facl_s1_lap.toml", "configs/train/b1_ctx_facl_s2.toml"]
+ckpts = ["runs/b1_ctx_facl/ckpt_last.pt", "runs/b1_ctx_facl_s1_lap/ckpt_last.pt", "runs/b1_ctx_facl_s2/ckpt_last.pt"]
+name = "b1_ctx_facl_ens"
+out = "runs/eval/b1_ctx_facl_ens/val"
+groups = "runs/lifecycle/val_stagehour.json"
+workers = 3  # speed only (identical numbers, not in model_id)

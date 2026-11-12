@@ -1,0 +1,34 @@
+# B1-ctx-FACL + Himawari (D-66, user 07/11): the satellite as an extra input, radar stays the input and truth.
+# AuxFiLM per-pixel branch on 10 channels (C09/C13/C15 at t0 - 80/50/20 min + availability,
+# nhabe.data.himawari), zero-initialised, added to the channel-wise time FiLM.
+# Backbone = b1_ctx_facl (D-65), fixed BEFORE its result (amended D-66, 07/11): it trains twice as fast as the
+# prior-based rows and B1 matched B4 on P_opt/P_QM (07/11 analysis); the satellite claim is paired against this
+# backbone (same seed, steps, budget), whatever D-65 concludes. The branch trains from scratch at the same lr.
+run = "b1_ctx_facl_sat"
+model = "model_b"
+lr = 1e-3  # SPEC §7.3 (OpenSTL)
+weight_decay = 0.05
+batch_size = 2
+crop = 256
+max_steps = 60000  # (12 - 2.5 reserve - ~1 h validation) h at ~0.45 s/iter, with margin
+max_hours = 12.0
+final_reserve_h = 2.5
+val_every = 7500
+log_every = 50
+seed = 0
+
+[model_args]
+sat_film = true  # D-66
+grad_checkpoint = true  # exact (tests); without it the satellite branch ran out of the 12 GB (smoke 07/11, B1-ctx-FACL peaks 10.1 GB)
+film_lr_ratio = 1.0  # from scratch: the whole network at lr
+film_ctx = true  # D-50
+clim_ctx = true  # D-50
+loss = "wl1"
+facl = 0.005  # measured 30/10, see the header
+facl_alpha = 0.1  # FACL paper's suggested 0.1-0.2
+exceedance = true  # D-34, as B4
+lam_cls = 0.1
+hid_s = 64
+hid_t = 256
+n_s = 4
+n_t = 8

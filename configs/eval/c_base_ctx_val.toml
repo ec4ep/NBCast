@@ -7,3 +7,4 @@ train_config = "configs/train/c_base_ctx.toml"
 ckpt = "selected"
 out = "runs/eval/c_base_ctx/val"
 groups = "runs/lifecycle/val.json"
+workers = 3  # speed only (identical numbers, not in model_id): evals are CPU-bound, GPU ~40 % busy (06/11)

@@ -5,3 +5,4 @@ train_config = "configs/train/b4_ctx.toml"
 ckpt = "selected"
 out = "runs/eval/b4_ctx/val_indep"
 groups = "runs/lifecycle/val_indep_stagehour.json"
+workers = 3  # speed only (identical numbers, not in model_id): evals are CPU-bound, GPU ~40 % busy (06/11)
