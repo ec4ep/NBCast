@@ -1,0 +1,108 @@
+# Final thesis report on val (12/11, D-70): every run, reference = the final model b1_ctx_facl_ens.
+# Preliminary thesis report (03/11, user: full thesis draft for the advisor, docs/thesis-draft/). Validation only:
+# test is scored once after freezing (D-31, D-52). Reference = B4, the main line (D-52); vs_reference gives
+# every row minus B4. Rows still running are added when their evals land (b4/val_indep, B4 seeds, axis D,
+# C, speed); docs/thesis-draft reads the JSON, so a rerun updates the draft's tables.
+name = "thesis_final"
+title = "Thesis — results on val (Nhà Bè, NHB_CD1_hyb), final model b1_ctx_facl_ens (D-70)"
+reference = "b1_ctx_facl_ens"
+runs = [
+  # --- val (3,373 cases)
+  "runs/eval/persistence/val",
+  "runs/eval/lk_b0/val",                 # LK grid winner (M0)
+  "runs/eval/sprog_c6_ar2/val",          # S-PROG grid winner (M0)
+  "runs/eval/nowcastnet_zs/val",
+  "runs/eval/nowcastnet_zs_2km/val",
+  "runs/eval/nowcastnet_ft_evo/val",
+  "runs/eval/nowcastnet_ft_gan/val",
+  "runs/eval/b0/val",
+  "runs/eval/b0_seed1/val",
+  "runs/eval/b0_seed2/val",
+  "runs/eval/b1/val",
+  "runs/eval/b2/val",
+  "runs/eval/b2_facl/val",
+  "runs/eval/b3/val",
+  "runs/eval/b4/val",
+  "runs/eval/b4_time/val",
+  "runs/eval/b4_ctx/val",
+  "runs/eval/d_random_100/val",          # axis D, 100 % from scratch (same 32k steps as B4)
+  "runs/eval/b4_seed1/val",              # B4 seeds (D-27); seed 1 scored on the laptop (D-54)
+  "runs/eval/b4_seed2/val",
+  "runs/eval/b4_ens/val",                # the three seeds as one ensemble (D-58)
+  "runs/eval/d_mrms_10/val",             # axis D 10/25/50 %, pretrain vs scratch, 10000 steps, laptop settings
+  "runs/eval/d_random_10/val",           # (D-49, D-55, D-56); the 10/50 % pairs scored on the laptop
+  "runs/eval/d_mrms_25_lap/val",
+  "runs/eval/d_random_25_lap/val",
+  "runs/eval/d_mrms_50/val",
+  "runs/eval/d_random_50/val",
+  # --- 07-10/11 (D-62, D-60, D-65, D-66, D-68..D-70)
+  "runs/eval/b4_cmax/val",
+  "runs/eval/b4_gan/val",
+  "runs/eval/b1_ctx_facl/val",
+  "runs/eval/b1_ctx_facl_s1_lap/val",
+  "runs/eval/b1_ctx_facl_s2/val",
+  "runs/eval/b1_ctx_facl_ens/val",       # final model: 3 seeds, last checkpoints
+  "runs/eval/b4_ctx_facl/val",
+  "runs/eval/b1_ctx_facl_sat/val",
+  "runs/eval/b1_ctx_facl_satshuf/val",
+  "runs/eval/b1_ctx_facl_sat_shufin/val",
+  "runs/eval/b1_ctx_facl_sat_s1_lap/val",
+  # --- val_indep (353 independent cases): ensembles, STEPS and STLDM (*_indep only, D-32, D-41)
+  "runs/eval/persistence/val_indep",
+  "runs/eval/lk_b0/val_indep",
+  "runs/eval/sprog_c6_ar2/val_indep",
+  "runs/eval/steps_c6_ar1_m8/val_indep", # STEPS grid winner on val_indep (M0)
+  "runs/eval/stldm_s017/val_indep",      # STLDM, denoiser on latent / 0.17 (D-48)
+  "runs/eval/nowcastnet_zs/val_indep",
+  "runs/eval/nowcastnet_zs_2km/val_indep",
+  "runs/eval/nowcastnet_ft_evo/val_indep",
+  "runs/eval/nowcastnet_ft_gan/val_indep",
+  "runs/eval/b0/val_indep",
+  "runs/eval/b1/val_indep",
+  "runs/eval/b2/val_indep",
+  "runs/eval/b2_facl/val_indep",
+  "runs/eval/b3/val_indep",
+  "runs/eval/b4_time/val_indep",
+  "runs/eval/b4_ctx/val_indep",
+  "runs/eval/d_random_100/val_indep",
+  "runs/eval/b4/val_indep",
+  "runs/eval/b4_seed1/val_indep",
+  "runs/eval/b4_seed2/val_indep",
+  "runs/eval/b4_ens/val_indep",
+  "runs/eval/d_mrms_10/val_indep",
+  "runs/eval/d_random_10/val_indep",
+  "runs/eval/d_mrms_25_lap/val_indep",
+  "runs/eval/d_random_25_lap/val_indep",
+  "runs/eval/d_mrms_50/val_indep",
+  "runs/eval/d_random_50/val_indep",
+  "runs/eval/b4_cmax/val_indep",
+  "runs/eval/b4_gan/val_indep",
+  "runs/eval/b1_ctx_facl/val_indep",
+  "runs/eval/b1_ctx_facl_s1_lap/val_indep",
+  "runs/eval/b1_ctx_facl_s2/val_indep",
+  "runs/eval/b1_ctx_facl_ens/val_indep",
+  "runs/eval/b4_ctx_facl/val_indep",
+  "runs/eval/b1_ctx_facl_sat/val_indep",
+  "runs/eval/b1_ctx_facl_satshuf/val_indep",
+  "runs/eval/b1_ctx_facl_sat_shufin/val_indep",
+  "runs/eval/b1_ctx_facl_sat_s1_lap/val_indep",
+  "runs/eval/b1_ctx_facl_sat_s1_lap_shufin/val_indep",
+  "runs/eval/a_head/val_indep",          # A chain (closed, D-52): head on B4, unweighted FM
+  "runs/eval/a_head_w/val_indep",        # weighted FM, cap 24
+  "runs/eval/a_head_w8/val_indep",       # weighted FM, cap 8
+]
+# ablation steps and extension rows, each against the row it adds to
+pairs = [["b1", "b0"], ["b2", "b1"], ["b2_facl", "b1"], ["b3", "b1"], ["b4", "b3"], ["b4_time", "b4"],
+         ["b4_ctx", "b4"], ["b4_ctx", "b4_time"], ["b4", "d_random_100"], ["b4_ctx", "nowcastnet_ft_gan"],
+         ["b3", "d_random_100"], ["d_mrms_10", "d_random_10"], ["d_mrms_25_lap", "d_random_25_lap"],
+         ["d_mrms_50", "d_random_50"], ["b4_cmax", "b4"], ["b4_gan", "b4"], ["b4_gan", "nowcastnet_ft_gan"],
+         ["b1_ctx_facl", "b4"], ["b1_ctx_facl", "b2_facl"], ["b4_ctx_facl", "b4_ctx"], ["b4_ctx_facl", "b1_ctx_facl"],
+         ["b1_ctx_facl_ens", "b1_ctx_facl"], ["b1_ctx_facl_ens", "b4_ens"], ["b1_ctx_facl_sat", "b1_ctx_facl"],
+         ["b1_ctx_facl_satshuf", "b1_ctx_facl"], ["b1_ctx_facl_sat", "b1_ctx_facl_satshuf"],
+         ["b1_ctx_facl_sat", "b1_ctx_facl_sat_shufin"], ["b1_ctx_facl_sat_s1_lap", "b1_ctx_facl_s1_lap"],
+         ["b1_ctx_facl_sat_s1_lap", "b1_ctx_facl_sat_s1_lap_shufin"]]
+[combine]  # life-cycle stage x local hour of t0 (diagnostic 30/10) summed back to the D-39 stages
+"initiation+growth" = ["initiation-morning", "initiation-midday", "initiation-evening", "initiation-night",
+                       "growth-morning", "growth-midday", "growth-evening", "growth-night"]
+steady = ["steady-morning", "steady-midday", "steady-evening", "steady-night"]
+decay = ["decay-morning", "decay-midday", "decay-evening", "decay-night"]
