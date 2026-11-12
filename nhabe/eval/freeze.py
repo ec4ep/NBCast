@@ -52,6 +52,11 @@ def freeze_config(val_config: Path, out_dir: Path, *, repo: Path) -> list[Path]:
     if "train_config" in cfg:
         ckpt = _chosen_checkpoint(cfg, repo)
         pinned = {"ckpt": ckpt, "ckpt_sha256": _sha256(repo / ckpt)}
+    elif "train_configs" in cfg:  # a seed ensemble (model_b_ens): every member pinned
+        ckpts = [_chosen_checkpoint({"train_config": t, "ckpt": c}, repo)
+                 for t, c in zip(cfg["train_configs"], cfg.get("ckpts", ["selected"] * len(cfg["train_configs"])),
+                                 strict=True)]
+        pinned = {"ckpts": ckpts, "ckpt_sha256s": [_sha256(repo / c) for c in ckpts]}
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     paths = []
@@ -65,6 +70,18 @@ def freeze_config(val_config: Path, out_dir: Path, *, repo: Path) -> list[Path]:
                         + tomlkit.dumps(t))
         paths.append(path)
     return paths
+
+
+def verify_checkpoints(cfg: dict, ckpts: list | None) -> None:
+    """Before a frozen ensemble eval: every member's checkpoint has the sha256 recorded at freeze time."""
+    if not cfg.get("frozen") or not ckpts:
+        return
+    want = cfg.get("ckpt_sha256s")
+    if not want or len(want) != len(ckpts):
+        raise FreezeError("a frozen ensemble needs one ckpt_sha256s entry per member (make it with `nhabe freeze`)")
+    for c, w in zip(ckpts, want, strict=True):
+        if _sha256(Path(c)) != w:
+            raise FreezeError(f"{c}: sha256 is not the frozen {w[:12]}…; the checkpoint changed")
 
 
 def verify_checkpoint(cfg: dict, ckpt: Path | None) -> None:

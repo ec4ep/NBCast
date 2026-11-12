@@ -40,3 +40,36 @@ def assert_pairable(a: Mapping[str, object], b: Mapping[str, object]) -> None:
             raise ProvenanceError(f"{key}: missing from a run's provenance")
         if va != vb:
             raise ProvenanceError(f"{key}: {va} != {vb}")
+
+
+# eval TOML keys that say where and how to score, not which model: left out of the model's identity
+# (`nhabe eval` records model_identity(...) as the run's model_id)
+NOT_MODEL = frozenset({"split", "out", "limit", "frozen", "manifest", "subset", "groups", "root", "name", "device",
+                       "clutter_dir", "region_side", "workers"})
+
+
+def model_identity(cfg: Mapping[str, object], checkpoint_sha256: str | None = None,
+                   checkpoints_sha256: list[str] | None = None) -> str:
+    """model_id of an eval: its settings minus NOT_MODEL, plus the sha256 of the checkpoint(s) actually loaded."""
+    ident = {k: v for k, v in cfg.items() if k not in NOT_MODEL}
+    if checkpoint_sha256 is not None:
+        ident["checkpoint_sha256"] = checkpoint_sha256
+    if checkpoints_sha256:
+        ident["checkpoints_sha256"] = list(checkpoints_sha256)
+    return hashlib.sha256(json.dumps(ident, sort_keys=True, default=str).encode()).hexdigest()
+
+
+def frozen_matches_val(test_cfg: Mapping[str, object], val_cfg: Mapping[str, object], test_model_id: str,
+                       val_model_id: str) -> bool:
+    """A frozen test config pins the checkpoint(s) by path and sha256, so its model_id differs from its val run's
+    (ckpt = "selected" there). It is the same model when both recorded ids are reproduced from the two configs with
+    the pinned sha256s: then the val run loaded exactly the frozen weights (D-30: test P_QM / P_opt need that run)."""
+    if not test_cfg.get("frozen"):
+        return False
+    if "ckpt_sha256" in test_cfg:
+        kw = {"checkpoint_sha256": str(test_cfg["ckpt_sha256"])}
+    elif "ckpt_sha256s" in test_cfg:
+        kw = {"checkpoints_sha256": [str(s) for s in test_cfg["ckpt_sha256s"]]}  # type: ignore[union-attr]
+    else:
+        return False
+    return model_identity(test_cfg, **kw) == test_model_id and model_identity(val_cfg, **kw) == val_model_id
