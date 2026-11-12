@@ -9,6 +9,8 @@ regenerate both files from the runs and diff them: a hand edit, or two swapped c
 
 P_QM on val is in-sample (map fitted on the same cases, D-30); on test the map comes from the same model's val
 run (`<run dir>/../val`). In the bootstrap the map stays fixed and only the days are resampled.
+P_opt (D-64, nhabe.eval.popt): P when every lead uses the model's own CSI-optimal decision threshold, out of fold
+over 5 contiguous blocks of days on val, fitted on the model's val run for test; reported with its frequency bias.
 """
 
 from __future__ import annotations
@@ -24,6 +26,7 @@ import numpy as np
 
 from .bootstrap import bootstrap_ci, lag1_autocorrelation, top_k_share
 from .contingency import FALSE_ALARMS, HITS, MISSES, primary_endpoint, scores
+from .popt import frequency_bias, opt_counts
 from .protocol import (
     BOOTSTRAP_BLOCK_DAYS,
     BOOTSTRAP_REPS,
@@ -34,7 +37,7 @@ from .protocol import (
     TABLE_LEADS,
     THRESHOLDS,
 )
-from .provenance import ProvenanceError, assert_pairable
+from .provenance import ProvenanceError, assert_pairable, frozen_matches_val
 from .qm import PRED, fit_quantile_map, mapped_contingency
 from .spatial import ACCUM_THRESHOLDS_MM, FSS_SCALES, POOL_KERNELS, fss_from_sums
 from .spectral import RAPSD_LEADS
@@ -101,6 +104,37 @@ def _p_mapped(total: np.ndarray) -> float:
         return float(np.mean((h / (h + m + f))[LEADS]))
 
 
+def _opt(run: Run, fit: Run | None) -> tuple[np.ndarray, np.ndarray] | None:
+    """(days, leads, 4) counts under the per-lead CSI-optimal thresholds and the thresholds (rows, leads) in mm/h
+    (D-64): out of fold on val, from the model's val run (`fit`, as for P_QM) on test; None without histograms."""
+    if run.sums is None:
+        return None
+    hist, events = run.sums["qm_hist"][:, :, PRED], run.sums["qm_events"]
+    if run.split.startswith("val"):
+        return opt_counts(hist, events, order=np.argsort(np.array(run.days)))
+    if fit is None or fit.sums is None:
+        return None
+    return opt_counts(hist, events, fit=(fit.sums["qm_hist"].sum(axis=0)[:, PRED], fit.sums["qm_events"].sum(axis=0)))
+
+
+def _frozen_same_model(run: Run, fit: Run, repo: Path | None = None) -> bool:
+    """A frozen test run and its val run differ in model_id only because the frozen config pins the checkpoint(s);
+    same model when both ids are reproduced from configs/eval/<name>_val.toml and configs/eval/test/<name>_<split>.toml
+    with the pinned sha256s (nhabe.eval.provenance.frozen_matches_val)."""
+    import tomlkit
+
+    from nhabe.paths import REPO
+
+    repo = repo or REPO
+    name = run.path.parent.name
+    test_cfg = repo / "configs" / "eval" / "test" / f"{name}_{run.split}.toml"
+    val_cfg = repo / "configs" / "eval" / f"{name}_{fit.split}.toml"
+    if not (test_cfg.exists() and val_cfg.exists()):
+        return False
+    return frozen_matches_val(tomlkit.parse(test_cfg.read_text()).unwrap(), tomlkit.parse(val_cfg.read_text()).unwrap(),
+                              run.meta["model_id"], fit.meta["model_id"])
+
+
 def _qm_fit_run(run: Run) -> Run | None:
     if run.split.startswith("val"):
         return run
@@ -111,6 +145,8 @@ def _qm_fit_run(run: Run) -> Run | None:
     # D-30: the map must come from this model's full val run, scored with the same masks and manifest
     keys = ("model", "model_id", "split_manifest", "clutter", "eval_config")
     wrong = [k for k in keys if fit.meta.get(k) != run.meta.get(k)]
+    if wrong == ["model_id"] and _frozen_same_model(run, fit):
+        wrong = []
     if fit.meta.get("limit"):
         wrong.append(f"limit={fit.meta['limit']}")
     if wrong:
@@ -192,11 +228,20 @@ def summarize(run: Run, reps: int, seed: int) -> dict:
         "top5_share": _float(top_k_share(run.counts)),
         "lag1_daily_P": _float(lag1_autocorrelation(daily_p(run.counts), run.days)),
         "P_QM": None,
+        "P_opt": None,
     }
-    qm = _qm_counts(run, _qm_fit_run(run))
+    fit = _qm_fit_run(run)
+    qm = _qm_counts(run, fit)
     if qm is not None:
         row["P_QM"] = _ci(bootstrap_ci(_p_mapped, qm, reps=reps, seed=seed))
         row["P_QM"]["in_sample"] = run.split.startswith("val")
+    opt = _opt(run, fit)
+    if opt is not None:
+        counts, taus = opt
+        row["P_opt"] = _ci(bootstrap_ci(_p_mapped, counts, reps=reps, seed=seed))
+        row["P_opt"]["out_of_fold"] = run.split.startswith("val")
+        row["bias_opt"] = _mean_primary(frequency_bias(counts.sum(axis=0)))
+        row["tau_opt_mm_h"] = [_float(np.median(taus[:, lead - 1])) for lead in TABLE_LEADS]
     if run.sums is not None:
         s = run.sums
         with np.errstate(invalid="ignore", divide="ignore"):
@@ -241,9 +286,13 @@ def compare(run: Run, ref: Run, reps: int, seed: int) -> dict:
     out: dict = {"P": {str(b): _ci(bootstrap_ci(primary_endpoint, run.counts, ref.counts, block=b, reps=reps,
                                                 seed=seed)) for b in BLOCKS}}
     out["lag1_daily_diff"] = _float(lag1_autocorrelation(daily_p(run.counts) - daily_p(ref.counts), run.days))
-    qa, qb = _qm_counts(run, _qm_fit_run(run)), _qm_counts(ref, _qm_fit_run(ref))
+    fa, fb = _qm_fit_run(run), _qm_fit_run(ref)
+    qa, qb = _qm_counts(run, fa), _qm_counts(ref, fb)
     if qa is not None and qb is not None:
         out["P_QM"] = _ci(bootstrap_ci(_p_mapped, qa, qb, reps=reps, seed=seed))
+    oa, ob = _opt(run, fa), _opt(ref, fb)
+    if oa is not None and ob is not None:  # D-64: each model at its own CSI-optimal thresholds
+        out["P_opt"] = _ci(bootstrap_ci(_p_mapped, oa[0], ob[0], reps=reps, seed=seed))
     if run.ens is not None and ref.ens is not None:  # D-32: an ensemble pairs with a deterministic model on CRPS
         out["crps_fair"] = _ci(bootstrap_ci(_crps, run.ens["crps_fair"], ref.ens["crps_fair"], reps=reps, seed=seed))
     return out
@@ -400,13 +449,17 @@ def render_markdown(report: Mapping) -> str:
            f"(`python -m nhabe check-results` regenerates and diffs). CIs: 95 % circular block bootstrap over "
            f"calendar days, block {b['block_days']} days, {b['reps']} replicates, seed {b['seed']}. "
            f"P = mean CSI(≥{PRIMARY_THRESHOLD:g} mm/h) over leads {PRIMARY_LEADS[0]}–{PRIMARY_LEADS[-1]} "
-           f"(+{PRIMARY_LEADS[0] * 10}…+{PRIMARY_LEADS[-1] * 10} min). P_QM on val is in-sample (D-30).", ""]
+           f"(+{PRIMARY_LEADS[0] * 10}…+{PRIMARY_LEADS[-1] * 10} min). P_QM on val is in-sample (D-30). "
+           f"P_opt = P at each model's own per-lead CSI-optimal threshold, out of fold over 5 blocks of days on val, "
+           f"from the model's val run on test; bias@opt is its frequency bias (D-64).", ""]
     for split, part in report["splits"].items():
         rows = part["runs"]
-        out += [f"## {split}", "", "| model | cases | P [95% CI] | P_QM [95% CI] | bias≥10 | FAR≥10 | POD≥10 | "
-                "pooled16 | FSS9 | top-5 days | lag-1 |", "|---|---|---|---|---|---|---|---|---|---|---|"]
+        out += [f"## {split}", "", "| model | cases | P [95% CI] | P_QM [95% CI] | P_opt [95% CI] | bias@opt | "
+                "bias≥10 | FAR≥10 | POD≥10 | pooled16 | FSS9 | top-5 days | lag-1 |",
+                "|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
         for name, r in rows.items():
-            out.append(f"| {name} | {r['n_cases']} | {_ci_text(r['P'])} | {_ci_text(r['P_QM'])} | {_f(r['bias10'])} | "
+            out.append(f"| {name} | {r['n_cases']} | {_ci_text(r['P'])} | {_ci_text(r['P_QM'])} | "
+                       f"{_ci_text(r.get('P_opt'))} | {_f(r.get('bias_opt'))} | {_f(r['bias10'])} | "
                        f"{_f(r['far10'])} | {_f(r['pod10'])} | {_f((r.get('pooled10') or {}).get('16'))} | "
                        f"{_f((r.get('fss10') or {}).get('9'))} | {_f(r['top5_share'])} | {_f(r['lag1_daily_P'])} |")
         out += ["", "CSI by threshold (rows, mm/h) and lead (columns, ×10 min):", ""]
@@ -427,18 +480,18 @@ def render_markdown(report: Mapping) -> str:
             out.append("")
         if part["vs_reference"]:
             out += [f"Paired difference to `{report['reference']}` (run − reference):", "",
-                    "| model | ΔP block 3 | ΔP block 5 | ΔP block 7 | ΔP_QM | ΔCRPS | lag-1 of daily ΔP |",
-                    "|---|---|---|---|---|---|---|"]
+                    "| model | ΔP block 3 | ΔP block 5 | ΔP block 7 | ΔP_QM | ΔP_opt | ΔCRPS | lag-1 of daily ΔP |",
+                    "|---|---|---|---|---|---|---|---|"]
             for name, c in part["vs_reference"].items():
                 out.append(f"| {name} | {_ci_text(c['P']['3'])} | {_ci_text(c['P']['5'])} | {_ci_text(c['P']['7'])} | "
-                           f"{_ci_text(c.get('P_QM'))} | {_ci_text(c.get('crps_fair'))} | "
+                           f"{_ci_text(c.get('P_QM'))} | {_ci_text(c.get('P_opt'))} | {_ci_text(c.get('crps_fair'))} | "
                            f"{_f(c['lag1_daily_diff'])} |")
             out.append("")
         if part.get("pairs"):
             out += ["Ablation steps (paired, run − the row it adds to):", "",
-                    "| pair | ΔP block 5 | ΔP_QM | ΔCRPS |", "|---|---|---|---|"]
-            out += [f"| {name} | {_ci_text(c['P']['5'])} | {_ci_text(c.get('P_QM'))} | {_ci_text(c.get('crps_fair'))} |"
-                    for name, c in part["pairs"].items()]
+                    "| pair | ΔP block 5 | ΔP_QM | ΔP_opt | ΔCRPS |", "|---|---|---|---|---|"]
+            out += [f"| {name} | {_ci_text(c['P']['5'])} | {_ci_text(c.get('P_QM'))} | {_ci_text(c.get('P_opt'))} | "
+                    f"{_ci_text(c.get('crps_fair'))} |" for name, c in part["pairs"].items()]
             out.append("")
         out += _extra_sections(rows)
         out += _group_section(rows, part["vs_reference"], report["reference"])

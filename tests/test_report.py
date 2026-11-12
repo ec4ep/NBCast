@@ -85,6 +85,18 @@ def test_identical_models_have_a_zero_width_paired_ci(runs):
         assert diff[block]["estimate"] == 0.0 and diff[block]["low"] == 0.0 and diff[block]["high"] == 0.0
     qm = build_report(spec(runs))["splits"]["val"]["vs_reference"]["same"]["P_QM"]
     assert qm["estimate"] == 0.0 and qm["low"] == 0.0 and qm["high"] == 0.0
+    opt = build_report(spec(runs))["splits"]["val"]["vs_reference"]["same"]["P_opt"]
+    assert opt["estimate"] == 0.0 and opt["low"] == 0.0 and opt["high"] == 0.0
+
+
+def test_p_opt_is_out_of_fold_on_val_and_reported_with_its_bias(runs):
+    rep = build_report(spec(runs))["splits"]["val"]
+    ref, good = rep["runs"]["ref"], rep["runs"]["good"]
+    assert ref["P_opt"]["out_of_fold"] is True and len(ref["tau_opt_mm_h"]) == len(rep["runs"]["ref"]["csi_table"][0])
+    assert ref["P_opt"]["estimate"] >= ref["P"]["estimate"]  # ref under-forecasts (x 0.4): its own threshold helps
+    assert ref["bias_opt"] > ref["bias10"]
+    assert good["P_opt"]["estimate"] == pytest.approx(1.0)  # a perfect forecast stays perfect out of fold
+    assert "P_opt [95% CI]" in render_markdown(build_report(spec(runs)))
 
 
 def test_better_model_has_a_positive_paired_difference(runs):
@@ -282,6 +294,7 @@ def test_test_split_qm_map_needs_the_matching_full_val_run(tmp_path_factory, roo
     spec = {"name": "F", "reference": "ref", "runs": [str(base / "test")], "reps": REPS}
     row = build_report(spec)["splits"]["test"]["runs"]["ref"]
     assert row["P_QM"] is not None and row["P_QM"]["in_sample"] is False
+    assert row["P_opt"] is not None and row["P_opt"]["out_of_fold"] is False  # thresholds fitted on the val run
     for bad in ({"limit": 50}, {"model_id": "m2"}, {"clutter": "other"}):
         meta = json.loads((base / "val" / "meta.json").read_text())
         (base / "val" / "meta.json").write_text(json.dumps(meta | bad))
