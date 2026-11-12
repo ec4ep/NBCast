@@ -49,3 +49,12 @@ def test_ensemble_freeze_pins_every_member_and_verification_catches_a_changed_on
     (tmp_path / ckpts[1]).write_bytes(b"changed")
     with pytest.raises(FreezeError):
         verify_checkpoints(cfg, [tmp_path / c for c in ckpts])
+
+
+def test_an_untrained_model_whose_val_run_predates_model_id_is_matched_by_its_config():
+    val = {"model": "sprog", "n_cascade": 6, "split": "val"}
+    test = val | {"split": "test", "frozen": True}
+    assert frozen_matches_val(test, val, model_identity(test), None)
+    assert not frozen_matches_val(test, val | {"n_cascade": 8}, model_identity(test), None)
+    trained = {"model": "model_b", "train_config": "t.toml", "ckpt": "x", "ckpt_sha256": "s", "frozen": True}
+    assert not frozen_matches_val(trained, trained, model_identity(trained, "s"), None)

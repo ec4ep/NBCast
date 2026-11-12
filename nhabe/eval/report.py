@@ -132,7 +132,7 @@ def _frozen_same_model(run: Run, fit: Run, repo: Path | None = None) -> bool:
     if not (test_cfg.exists() and val_cfg.exists()):
         return False
     return frozen_matches_val(tomlkit.parse(test_cfg.read_text()).unwrap(), tomlkit.parse(val_cfg.read_text()).unwrap(),
-                              run.meta["model_id"], fit.meta["model_id"])
+                              run.meta.get("model_id", ""), fit.meta.get("model_id"))
 
 
 def _qm_fit_run(run: Run) -> Run | None:

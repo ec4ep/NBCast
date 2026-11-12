@@ -60,12 +60,16 @@ def model_identity(cfg: Mapping[str, object], checkpoint_sha256: str | None = No
 
 
 def frozen_matches_val(test_cfg: Mapping[str, object], val_cfg: Mapping[str, object], test_model_id: str,
-                       val_model_id: str) -> bool:
+                       val_model_id: str | None) -> bool:
     """A frozen test config pins the checkpoint(s) by path and sha256, so its model_id differs from its val run's
     (ckpt = "selected" there). It is the same model when both recorded ids are reproduced from the two configs with
     the pinned sha256s: then the val run loaded exactly the frozen weights (D-30: test P_QM / P_opt need that run)."""
     if not test_cfg.get("frozen"):
         return False
+    if val_model_id is None:  # a val run scored before model_id was recorded: only an untrained model (no weights)
+        if any(k in test_cfg for k in ("ckpt_sha256", "ckpt_sha256s", "train_config", "train_configs")):
+            return False  # trained weights cannot be checked without the val run's model_id
+        return model_identity(test_cfg) == test_model_id == model_identity(val_cfg)
     if "ckpt_sha256" in test_cfg:
         kw = {"checkpoint_sha256": str(test_cfg["ckpt_sha256"])}
     elif "ckpt_sha256s" in test_cfg:
