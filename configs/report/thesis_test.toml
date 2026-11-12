@@ -1,0 +1,19 @@
+# The single test scoring (12/11, D-67/D-70): every frozen model, reference the final model b1_ctx_facl_ens.
+# P_QM maps and P_opt thresholds come from each model's own val run (D-30, D-64); STEPS and STLDM have no val run
+# (val_indep only), so they get raw scores only.
+name = "thesis_test"
+title = "Thesis — the single test scoring (Nhà Bè, NHB_CD1_hyb, 04–06/2023), final model b1_ctx_facl_ens"
+reference = "b1_ctx_facl_ens"
+runs = [
+  "runs/eval/persistence/test", "runs/eval/lk_b0/test", "runs/eval/sprog_c6_ar2/test",
+  "runs/eval/nowcastnet_zs/test", "runs/eval/nowcastnet_zs_2km/test", "runs/eval/nowcastnet_ft_evo/test",
+  "runs/eval/nowcastnet_ft_gan/test", "runs/eval/b0/test", "runs/eval/b4/test", "runs/eval/b4_ctx/test",
+  "runs/eval/b4_ens/test", "runs/eval/b1_ctx_facl/test", "runs/eval/b1_ctx_facl_ens/test",
+  "runs/eval/persistence/test_indep", "runs/eval/lk_b0/test_indep", "runs/eval/sprog_c6_ar2/test_indep",
+  "runs/eval/steps_c6_ar1_m8/test_indep", "runs/eval/stldm_s017/test_indep",
+  "runs/eval/nowcastnet_zs/test_indep", "runs/eval/nowcastnet_zs_2km/test_indep",
+  "runs/eval/nowcastnet_ft_evo/test_indep", "runs/eval/nowcastnet_ft_gan/test_indep", "runs/eval/b0/test_indep",
+  "runs/eval/b4/test_indep", "runs/eval/b4_ctx/test_indep", "runs/eval/b4_ens/test_indep",
+  "runs/eval/b1_ctx_facl/test_indep", "runs/eval/b1_ctx_facl_ens/test_indep",
+]
+pairs = [["b1_ctx_facl", "b4"], ["b1_ctx_facl_ens", "b1_ctx_facl"], ["b1_ctx_facl_ens", "b4_ens"], ["b4_ctx", "b4"]]
