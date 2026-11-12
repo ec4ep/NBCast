@@ -59,9 +59,11 @@ to, chạy được trên một GPU 12 GB. Các câu hỏi nghiên cứu:
 + Bộ dữ liệu và giao thức đánh giá cho radar Nhà Bè: luồng hybrid scan có mask, tập ca không lọc theo mưa, chia tập
   theo ngày có ngày đệm, chương trình chấm duy nhất với khoảng tin cậy block bootstrap và chốt chặn bias.
 + Đánh giá lại tám phương pháp đối chứng trên cùng giao thức, trong đó có NowcastNet fine-tune hai bước và STLDM.
-+ Mô hình B (prior evolution + SimVP-v2 học phần dư + L1 có trọng số + nhánh vượt ngưỡng) và bảng ablation từng
-  thành phần.
-+ Kết quả của bốn hướng mở rộng, kể cả kết quả âm, mỗi hướng kèm giả thuyết chốt trước.
++ Mô hình đề xuất SimVP-FACL-Ctx-Ens (SimVP-v2 + L1 có trọng số + loss phổ FACL + ngữ cảnh thời gian và khí hậu +
+  nhánh vượt ngưỡng, ensemble ba seed, ngưỡng quyết định theo lead) và bảng ablation từng thành phần.
++ Báo cáo ba tầng P, P#sub[QM], P#sub[opt], tách kỹ năng định vị khỏi bias.
++ Kết quả của các hướng mở rộng (ngữ cảnh, prior evolution, mô hình sinh, Doppler, CMAX, ảnh vệ tinh, pretrain), kể cả
+  kết quả âm, mỗi hướng kèm giả thuyết chốt trước.
 
 Luận văn không tuyên bố một kiến trúc đột phá. Đóng góp chính là trả lời có kiểm định câu hỏi: *trên dữ liệu
 radar đơn, lượng dữ liệu nhỏ, yếu tố nào thật sự quan trọng cho dự báo mưa to 1–3 giờ?*
@@ -69,7 +71,8 @@ radar đơn, lượng dữ liệu nhỏ, yếu tố nào thật sự quan trọn
 == Phạm vi
 
 - Chỉ dùng dữ liệu radar Nhà Bè; không dùng MRMS, SEVIR hay HKO-7 làm dữ liệu train hoặc test.
-- Đầu vào chỉ từ radar: không dùng vệ tinh (Himawari) hay sản phẩm NWP.
+- Mô hình cuối chỉ dùng radar; ảnh vệ tinh Himawari được thử như một hướng mở rộng và không được giữ; không dùng
+  sản phẩm NWP.
 - Quan hệ Z–R cố định Marshall–Palmer @marshall1948; không hiệu chỉnh bằng vũ lượng kế.
 - Không chạy lại Earthformer và FlowCast (chi phí vượt một GPU 12 GB trong thời gian của luận văn).
 - Phần cứng: một RTX 3060 12 GB (máy chính) và một RTX 3060 Laptop 6 GB; không dùng cloud.
@@ -78,4 +81,5 @@ radar đơn, lượng dữ liệu nhỏ, yếu tố nào thật sự quan trọn
 
 Chương 2 tổng quan các phương pháp và thực hành đánh giá. Chương 3 mô tả dữ liệu, mask và cách chia tập. Chương 4
 trình bày các mô hình đối chứng, mô hình đề xuất và các hướng mở rộng. Chương 5 trình bày giao thức đánh giá.
-Chương 6 báo cáo kết quả. Chương 7 thảo luận và nêu hạn chế. Chương 8 kết luận và nêu kế hoạch hoàn thành.
+Chương 6 báo cáo kết quả trên val và trên test. Chương 7 thảo luận và nêu hạn chế. Chương 8 kết luận và nêu hướng phát
+triển.

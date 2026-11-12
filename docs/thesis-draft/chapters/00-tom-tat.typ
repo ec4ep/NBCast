@@ -1,5 +1,7 @@
 #import "../lib.typ": *
 
+#let F = "b1_ctx_facl_ens"
+
 Luận văn nghiên cứu bài toán dự báo mưa ngắn hạn 0–3 giờ (short-term rainfall forecasting, thường gọi là
 precipitation nowcasting) từ ảnh radar thời tiết Nhà Bè (TP.HCM), giai đoạn 07/2020–06/2023. Từ 9 khung radar quá
 khứ (80 phút), mô hình dự báo 20 khung tiếp theo (+10 đến +200 phút) trên lưới 512 × 512 km, độ phân giải 1 km.
@@ -8,27 +10,22 @@ giảm nhanh.
 
 Luận văn có hai phần đóng góp. Thứ nhất, một *giao thức đánh giá công bằng* cho radar đơn: tập ca không lọc theo
 mưa, chia tập theo ngày có ngày đệm, một chương trình chấm duy nhất cho mọi mô hình, khoảng tin cậy bằng block
-bootstrap theo ngày, chốt chặn bias bằng khớp phân vị (quantile mapping), và các giả thuyết được ghi lại *trước*
-khi có kết quả. Tám đối chứng được chạy lại trên cùng giao thức: persistence, pysteps (Lucas–Kanade, S-PROG,
-STEPS), NowcastNet (zero-shot và fine-tune hai bước), SimVP-v2 và STLDM. Thứ hai, mô hình B: SimVP-v2 học phần dư
-trên một prior chuyển động lấy từ mạng evolution của NowcastNet, train bằng L1 có trọng số theo cường độ và có
-thêm nhánh xác suất vượt ngưỡng. Các hướng mở rộng được kiểm định bằng giả thuyết chốt trước: ngữ cảnh thời gian
-và khí hậu theo giờ, head sinh flow matching (A), vận tốc Doppler (C) và pretrain (trục D).
+bootstrap theo ngày, báo cáo ba tầng (P thô, P#sub[QM] sau khớp phân vị, P#sub[opt] ở ngưỡng quyết định tối ưu chọn
+ngoài mẫu) để tách kỹ năng định vị khỏi bias, và các giả thuyết được ghi lại *trước* khi có kết quả. Tám đối chứng được
+chạy lại trên cùng giao thức: persistence, pysteps (Lucas–Kanade, S-PROG, STEPS), NowcastNet (zero-shot và fine-tune
+hai bước), SimVP-v2 và STLDM. Thứ hai, mô hình đề xuất *SimVP-FACL-Ctx-Ens*: ba lần train SimVP-v2 với L1 có trọng số
+theo cường độ, loss phổ FACL, ngữ cảnh thời gian và khí hậu theo giờ và nhánh xác suất vượt ngưỡng, gộp bằng PMM, kèm
+ngưỡng quyết định theo từng lead chọn trên val.
 
-#prelim[
-  Trên tập validation (3.373 ca), chỉ số chính P (CSI ≥ 10 mm/h trung bình trên +70…+180 phút) của B4 là
-  #Pe("val", "b4"), so với persistence #Pe("val", "persistence"), pysteps LK #Pe("val", "lk_b0"), NowcastNet
-  zero-shot 2 km #Pe("val", "nowcastnet_zs_2km") và NowcastNet fine-tune GAN #Pe("val", "nowcastnet_ft_gan").
-  Bản có ngữ cảnh B4-ctx đạt #Pe("val", "b4_ctx"). Các phát hiện chính đến lúc này: (i) loss có trọng số tạo bước
-  nhảy lớn nhất về CSI nhưng chủ yếu bằng cách sửa phân phối cường độ: sau khớp phân vị, SimVP-v2 train bằng MSE gần
-  bằng B4; (ii) CSI cao của NowcastNet fine-tune GAN phần lớn đến từ dự báo dư (bias
-  #val("val", "nowcastnet_ft_gan", "bias10", nd: 2)), và sau khi khớp phân vị thì B4 hơn rõ; (iii) khởi tạo prior từ
-  weights NowcastNet (pretrain trên dữ liệu Mỹ) cải thiện kỹ năng thật so với train từ đầu, kể cả sau khớp phân vị;
-  (iv) ngữ cảnh thời gian chủ yếu hiệu chỉnh lượng mưa chứ không thêm kỹ năng định vị; (v) các mô hình sinh (head flow
-  matching, STLDM) không hơn mô hình tất định sau khi hiệu chỉnh bias.
-]
-
-#pending[06–09/11/2026][Ba seed của B4, hướng C (Doppler), các điểm 10/25/50 % của trục D, tốc độ trên RTX 3060 và
-  lần chấm test duy nhất. Tóm tắt sẽ được viết lại theo kết quả test.]
+Trên tập test (04–06/2023, #int-vi(run("test", F).n_cases) ca, chấm một lần sau khi đóng băng), mô hình đề xuất đạt
+P#sub[opt] #POPTe("test", F, nd: 3) và P#sub[QM] #PQMe("test", F, nd: 3), hơn mọi mô hình so sánh theo tiêu chí đã chốt
+(CI 95 % của cả hai hiệu không chứa 0), kể cả NowcastNet fine-tune GAN, đối chứng mạnh nhất (P#sub[opt]
+#POPTe("test", "nowcastnet_ft_gan", nd: 3)). Về CSI thô hai mô hình không phân biệt được, vì GAN đạt CSI nhờ dự báo
+diện tích mưa to gấp hơn hai lần thực tế. Các phát hiện chính: (i) loss có trọng số tạo bước nhảy lớn nhất về CSI thô
+nhưng chủ yếu bằng cách sửa phân phối cường độ; (ii) prior chuyển động của NowcastNet không thêm kỹ năng định vị ở thang
+pixel và được bỏ khỏi mô hình cuối, dù pretrain giúp prior hơn hẳn prior khởi tạo ngẫu nhiên; (iii) FACL, ngữ cảnh và
+ensemble ba seed mỗi thứ thêm một phần nhỏ nhưng đáng tin cậy; (iv) mô hình sinh (head flow matching, STLDM), vận tốc
+Doppler, CMAX và ảnh vệ tinh Himawari không cải thiện; (v) trường mưa thô của mô hình đề xuất mờ ở thang nhỏ và dự báo
+thiếu mưa trên 20 mm/h, nên ưu thế của nó là ưu thế về vị trí vùng mưa ≥ 10 mm/h sau khi hiệu chỉnh ngưỡng.
 
 *Từ khóa:* dự báo mưa ngắn hạn, radar thời tiết, học sâu, NowcastNet, SimVP, đánh giá công bằng, Nhà Bè.

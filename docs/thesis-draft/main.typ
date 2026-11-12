@@ -1,4 +1,4 @@
-// Bản nháp luận văn gửi giảng viên hướng dẫn (03/11/2026). Không phải file trong ~/Documents/ecaep/datn:
+// Bản nháp luận văn gửi giảng viên hướng dẫn (03/11/2026, cập nhật 12/11/2026 sau khi chấm test). Không phải file trong ~/Documents/ecaep/datn:
 // học viên tự chép các chương sang template chính thức. Mọi số kết quả đọc từ docs/results/thesis_prelim.json.
 // Biên dịch: typst compile --root docs docs/thesis-draft/main.typ (xem README.md)
 
@@ -31,17 +31,17 @@
     Học viên: [Họ tên học viên] \
     Giảng viên hướng dẫn: [Họ tên giảng viên] \
     #v(0.4cm)
-    Bản nháp ngày 03/11/2026 — kết quả sơ bộ trên tập validation
+    Bản nháp cập nhật ngày 12/11/2026 — đã có kết quả trên tập test
   ]
   #v(2cm)
   #block(width: 85%, inset: 10pt, stroke: 0.5pt + gray)[
     #set align(left)
     #set text(size: 10pt)
-    *Cách đọc bản nháp này.* Các khung *xanh* là kết quả sơ bộ, đo trên tập validation, chưa phải trên tập test.
-    Các khung *vàng* là phần đang chạy: ghi giả thuyết đã chốt trước khi có kết quả và ngày dự kiến có số; chúng
-    sẽ được thay bằng số thật. Không có con số kết quả nào được ước đoán: mọi bảng kết quả sinh tự động từ thư mục
-    chấm điểm. Số liệu trích từ bài báo khác có dấu #cvk là chưa đối chiếu lại bản gốc. Tập test chỉ được chấm
-    một lần, sau khi đóng băng mô hình (dự kiến 08–09/11/2026).
+    *Cách đọc bản nháp này.* Các mô hình được đóng băng ngày 12/11/2026 và tập test được chấm một lần ngay sau đó;
+    kết quả chính thức ở mục "Kết quả trên tập test" của chương 6, các mục còn lại của chương 6 là kết quả trên
+    validation dùng để chọn mô hình. Không có con số kết quả nào được ước đoán: mọi bảng kết quả sinh tự động từ thư
+    mục chấm điểm. Số liệu trích từ bài báo khác có dấu #cvk là chưa đối chiếu lại bản gốc. Bản luận văn đầy đủ
+    (template của trường) được hoàn thiện song song và dùng cùng số liệu.
   ]
 ]
 

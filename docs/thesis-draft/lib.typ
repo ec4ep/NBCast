@@ -1,8 +1,10 @@
-// Helpers of the thesis draft. Every result number comes from docs/results/thesis_prelim.json, the report that
-// `python -m nhabe report configs/report/thesis_prelim.toml` regenerates from the run directories (CONSTRAINTS C4);
-// nothing here is typed by hand. Rows whose runs are still going show as pending until the report is rerun.
+// Helpers of the thesis draft. Every result number comes from the reports that `python -m nhabe report` regenerates
+// from the run directories (CONSTRAINTS C4): docs/results/thesis_final.json (val, val_indep; configs/report/
+// thesis_final.toml) and docs/results/thesis_test.json (test, test_indep; the single scoring of the frozen models).
+// Nothing here is typed by hand. Display names follow the final report (D-70).
 
-#let R = json("../results/thesis_prelim.json")  // compile with --root docs (README.md)
+#let R = json("../results/thesis_final.json")  // compile with --root docs (README.md)
+#let T = json("../results/thesis_test.json")
 
 #let names = (
   persistence: "Persistence",
@@ -12,36 +14,38 @@
   stldm_s017: "STLDM (M = 8)",
   nowcastnet_zs: "NowcastNet zero-shot 1 km",
   nowcastnet_zs_2km: "NowcastNet zero-shot 2 km",
-  nowcastnet_ft_evo: "NowcastNet-FT bước 1 (evolution)",
-  nowcastnet_ft_gan: "NowcastNet-FT bước 2 (GAN)",
-  b0: "B0 = SimVP-v2 (MSE)",
-  b0_seed1: "B0, seed 1",
-  b0_seed2: "B0, seed 2",
-  b1: "B1 (+ L1 có trọng số)",
-  b2: "B2 (B1 + PCPSD)",
-  b2_facl: "B2-FACL (B1 + FACL)",
-  b3: "B3 (B1 + prior evolution)",
-  b4: "B4 = B (+ nhánh vượt ngưỡng)",
-  b4_seed1: "B4, seed 1",
-  b4_seed2: "B4, seed 2",
-  b4_time: "B4-time (ngữ cảnh bản 1)",
-  b4_ctx: "B4-ctx (ngữ cảnh bản 2)",
-  d_random_100: "B4 train từ đầu (trục D, 100 %)",
-  a_head: "A: head FM không trọng số",
-  a_head_w: "A: head FM trọng số (trần 24)",
-  a_head_w8: "A: head FM trọng số (trần 8)",
-  c_base: "C-base (B4, tập có velocity)",
-  c: "C (C-base + velocity CD2)",
+  nowcastnet_ft_evo: "NowcastNet-FT-Evo (fine-tune bước 1)",
+  nowcastnet_ft_gan: "NowcastNet-FT-GAN (fine-tune bước 2)",
+  b0: "SimVP-MSE (SimVP-v2, MSE)",
+  b1: "SimVP-WL1 (+ L1 có trọng số)",
+  b2: "SimVP-PCPSD (+ loss phổ PCPSD)",
+  b2_facl: "SimVP-FACL (+ loss phổ FACL)",
+  b3: "EvoSimVP-noHead (+ prior evolution)",
+  b4: "EvoSimVP (+ nhánh vượt ngưỡng)",
+  b4_time: "EvoSimVP-Time",
+  b4_ctx: "EvoSimVP-Ctx",
+  b4_ens: "EvoSimVP-Ens (3 seed)",
+  b4_ctx_facl: "EvoSimVP-Ctx-FACL",
+  b1_ctx_facl: "SimVP-FACL-Ctx (1 seed)",
+  b1_ctx_facl_ens: "SimVP-FACL-Ctx-Ens (mô hình đề xuất)",
+  d_random_100: "EvoSimVP-Scratch (prior ngẫu nhiên)",
 )
 #let mname(m) = names.at(m, default: m)
 // short labels for table rows
 #let shorts = (
   persistence: "Persistence", lk_b0: "LK", sprog_c6_ar2: "S-PROG", steps_c6_ar1_m8: "STEPS",
   stldm_s017: "STLDM", nowcastnet_zs: "NowcastNet ZS 1 km", nowcastnet_zs_2km: "NowcastNet ZS 2 km",
-  nowcastnet_ft_evo: "NowcastNet-FT evo", nowcastnet_ft_gan: "NowcastNet-FT GAN", b0: "B0", b0_seed1: "B0 seed 1",
-  b0_seed2: "B0 seed 2", b1: "B1", b2: "B2", b2_facl: "B2-FACL", b3: "B3", b4: "B4", b4_seed1: "B4 seed 1",
-  b4_seed2: "B4 seed 2", b4_time: "B4-time", b4_ctx: "B4-ctx", d_random_100: "B4 từ đầu (D, 100 %)",
-  a_head: "A (FM)", a_head_w: "A (FM, w ≤ 24)", a_head_w8: "A (FM, w ≤ 8)", c_base: "C-base", c: "C",
+  nowcastnet_ft_evo: "NowcastNet-FT-Evo", nowcastnet_ft_gan: "NowcastNet-FT-GAN", b0: "SimVP-MSE",
+  b0_seed1: "SimVP-MSE seed 1", b0_seed2: "SimVP-MSE seed 2", b1: "SimVP-WL1", b2: "SimVP-PCPSD",
+  b2_facl: "SimVP-FACL", b3: "EvoSimVP-noHead", b4: "EvoSimVP", b4_seed1: "EvoSimVP seed 1",
+  b4_seed2: "EvoSimVP seed 2", b4_time: "EvoSimVP-Time", b4_ctx: "EvoSimVP-Ctx", b4_ens: "EvoSimVP-Ens",
+  b4_ctx_facl: "EvoSimVP-Ctx-FACL", b4_cmax: "EvoSimVP-CMAX", b4_gan: "EvoSimVP+GAN",
+  b1_ctx_facl: "SimVP-FACL-Ctx", b1_ctx_facl_s1_lap: "SimVP-FACL-Ctx seed 1",
+  b1_ctx_facl_s2: "SimVP-FACL-Ctx seed 2", b1_ctx_facl_ens: "SimVP-FACL-Ctx-Ens",
+  b1_ctx_facl_sat: "SimVP-FACL-Ctx-Sat", b1_ctx_facl_satshuf: "SimVP-FACL-Ctx-SatShuffle",
+  d_random_100: "EvoSimVP-Scratch", d_mrms_10: "Pretrain 10 %", d_random_10: "Từ đầu 10 %",
+  d_mrms_25_lap: "Pretrain 25 %", d_random_25_lap: "Từ đầu 25 %", d_mrms_50: "Pretrain 50 %",
+  d_random_50: "Từ đầu 50 %", a_head: "FlowHead", a_head_w: "FlowHead-W24", a_head_w8: "FlowHead-W8",
 )
 #let sname(m) = shorts.at(m, default: m)
 
@@ -74,19 +78,23 @@
 #let ci(d, nd: 4, sign: false) = {
   if d == none { return "—" }
   let f = if sign { x => signed(x, nd: nd) } else { x => fixed(x, nd: nd) }
-  [#f(d.estimate) [#f(d.low); #f(d.high)]]
+  f(d.estimate) + " [" + f(d.low) + "; " + f(d.high) + "]"
 }
 #let excludes0(d) = d != none and d.low != none and d.high != none and (d.low > 0 or d.high < 0)
 // a paired difference, bold when its 95 % CI excludes 0
 #let dci(d, nd: 4) = if excludes0(d) { strong(ci(d, nd: nd, sign: true)) } else { ci(d, nd: nd, sign: true) }
 
 // ---- lookups
-#let split(s) = R.splits.at(s, default: (runs: (:), vs_reference: (:), pairs: (:)))
+#let split(s) = {
+  let src = if s in R.splits { R } else { T }
+  src.splits.at(s, default: (runs: (:), vs_reference: (:), pairs: (:)))
+}
 #let run(s, m) = split(s).runs.at(m, default: none)
 #let has(s, m) = run(s, m) != none
 #let P(s, m) = { let r = run(s, m); if r == none { none } else { r.P } }
 #let Pe(s, m, nd: 4) = { let r = run(s, m); if r == none { "—" } else { fixed(r.P.estimate, nd: nd) } }
 #let PQMe(s, m, nd: 4) = { let r = run(s, m); if r == none or r.P_QM == none { "—" } else { fixed(r.P_QM.estimate, nd: nd) } }
+#let POPTe(s, m, nd: 4) = { let r = run(s, m); if r == none or r.at("P_opt", default: none) == none { "—" } else { fixed(r.P_opt.estimate, nd: nd) } }
 #let val(s, m, key, nd: 3) = { let r = run(s, m); if r == none { "—" } else { fixed(r.at(key, default: none), nd: nd) } }
 #let pooled(s, m, k: "16", nd: 3) = { let r = run(s, m); if r == none or r.at("pooled10", default: none) == none { "—" } else { fixed(r.pooled10.at(k), nd: nd) } }
 #let fss(s, m, k: "9", nd: 3) = { let r = run(s, m); if r == none or r.at("fss10", default: none) == none { "—" } else { fixed(r.fss10.at(k), nd: nd) } }
@@ -97,6 +105,12 @@
 #let pair(s, a, b) = split(s).pairs.at(a + " - " + b, default: none)
 #let dP(s, a, b) = { let p = pair(s, a, b); if p == none { none } else { p.P.at("5") } }
 #let dPQM(s, a, b) = { let p = pair(s, a, b); if p == none { none } else { p.at("P_QM", default: none) } }
+#let dPopt(s, a, b) = { let p = pair(s, a, b); if p == none { none } else { p.at("P_opt", default: none) } }
+// model minus the reference model (the proposed SimVP-FACL-Ctx-Ens) on split s: key "P" (block 5), "P_QM" or "P_opt"
+#let dref(s, m, key) = {
+  let p = vsref(s, m)
+  if p == none { none } else if key == "P" { p.P.at("5") } else { p.at(key, default: none) }
+}
 
 // ---- boxes
 #let pending(due, body) = block(
@@ -116,20 +130,21 @@
   for m in models {
     let r = run(s, m)
     if r == none {
-      rows += (sname(m), na, [], [], [], [], [], [], [])
+      rows += (sname(m), na, [], [], [], [], [], [], [], [])
     } else {
       rows += (
         sname(m), int-vi(r.n_cases), ci(r.P), if r.P_QM == none { "—" } else { fixed(r.P_QM.estimate, nd: 4) },
+        POPTe(s, m),
         fixed(r.bias10, nd: 2), fixed(r.far10, nd: 3), fixed(r.pod10, nd: 3), pooled(s, m), fss(s, m),
       )
     }
   }
   figure(
     table(
-      columns: (auto, auto, auto, auto, auto, auto, auto, auto, auto),
-      align: (left, right, center, right, right, right, right, right, right),
+      columns: (auto, auto, auto, auto, auto, auto, auto, auto, auto, auto),
+      align: (left, right, center, right, right, right, right, right, right, right),
       stroke: 0.4pt + gray,
-      table.header[*Model*][*Số ca*][*P [CI 95 %]*][*P#sub[QM]*][*bias*][*FAR*][*POD*][*pooled 16*][*FSS 9*],
+      table.header[*Model*][*Số ca*][*P [CI 95 %]*][*P#sub[QM]*][*P#sub[opt]*][*bias*][*FAR*][*POD*][*pooled 16*][*FSS 9*],
       ..rows.map(x => text(size: 8pt, x)),
     ),
     caption: caption,
@@ -142,17 +157,18 @@
   for (a, b) in items {
     let p = if b == R.reference { vsref(s, a) } else { pair(s, a, b) }
     if p == none {
-      rows += ([#sname(a) − #sname(b)], na, [])
+      rows += ([#sname(a) − #sname(b)], na, [], [])
     } else {
-      rows += ([#sname(a) − #sname(b)], dci(p.P.at("5")), dci(p.at("P_QM", default: none)))
+      rows += ([#sname(a) − #sname(b)], dci(p.P.at("5")), dci(p.at("P_QM", default: none)),
+        dci(p.at("P_opt", default: none)))
     }
   }
   figure(
     table(
-      columns: (auto, auto, auto),
-      align: (left, center, center),
+      columns: (auto, auto, auto, auto),
+      align: (left, center, center, center),
       stroke: 0.4pt + gray,
-      table.header[*Cặp*][*ΔP [CI 95 %]*][*ΔP#sub[QM] [CI 95 %]*],
+      table.header[*Cặp*][*ΔP [CI 95 %]*][*ΔP#sub[QM] [CI 95 %]*][*ΔP#sub[opt] [CI 95 %]*],
       ..rows.map(x => text(size: 8.5pt, x)),
     ),
     caption: caption,

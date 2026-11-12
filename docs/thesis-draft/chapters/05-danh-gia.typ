@@ -27,6 +27,19 @@ trên val. Trên val và `val_indep` (tập con của val), P#sub[QM] là in-sam
 Vì ánh xạ đơn điệu, số hit/miss/false alarm sau ánh xạ suy ra trực tiếp từ hai histogram lưu theo ngày, không phải
 chạy lại mô hình.
 
+== Ngưỡng quyết định tối ưu: P#sub[opt] <sec-danhgia-popt>
+
+Ở mức kỹ năng của bài toán (CSI ≈ 0,04–0,07), CSI đạt cực đại khi bias khoảng 3 chứ không phải 1 @baldwin2006bias. Vì
+vậy P#sub[QM] (bias ≈ 1) có thể bất lợi cho mọi mô hình như nhau, còn P thô thì thưởng cho mô hình dự báo dư. Tầng thứ ba
+(D-64, chốt ngày 07/11, trước khi chấm test) cho mỗi mô hình ngưỡng quyết định của riêng nó: với mỗi lead, chọn ngưỡng
+mm/h trên dự báo sao cho CSI ≥ 10 mm/h của quan sát là lớn nhất. Ngưỡng được chọn *ngoài mẫu* trên val, chia thành 5
+khối ngày liên tiếp (fit trên 4 khối, chấm trên khối còn lại); khi nhiều ngưỡng cùng cho CSI cực đại thì lấy ngưỡng gần
+10 mm/h nhất. Trên test, ngưỡng lấy từ lần chấm val của chính mô hình đó. Cũng như P#sub[QM], P#sub[opt] tính trực tiếp
+từ histogram lưu theo ngày, không chạy lại mô hình.
+
+*Luật thắng* (D-64): một mô hình được tính là hơn mô hình khác khi CI 95 % của *cả* ΔP#sub[QM] lẫn ΔP#sub[opt] đều không
+chứa 0. P thô vẫn được báo, cùng bias, để người đọc thấy mô hình đạt CSI bằng cách nào.
+
 == Các chỉ số phụ
 
 #figure(
@@ -68,9 +81,10 @@ hình chấm (so bằng sha256), ngược lại chương trình từ chối.
 - Mỗi mô hình được tuyên bố trong luận văn được đóng băng bằng một config ghim checkpoint theo sha256. Test chỉ được
   chấm *một lần* cho mỗi mô hình đóng băng, và mọi lần truy cập test được ghi vào một log chỉ-ghi-thêm.
 
-#pending[23–24/11/2026][Đóng băng và chấm test. Danh sách dự kiến: các đối chứng (persistence, LK, S-PROG, STEPS và
-  STLDM trên `test_indep`, NowcastNet zero-shot 1 km và 2 km, NowcastNet-FT hai bước, B0), B4 với 3 seed, B4-ctx, C và
-  C-base. Các hàng ablation B1–B3, B4-time và trục D chỉ báo trên val.]
+Đóng băng ngày 12/11/2026 (sớm hơn kế hoạch 23/11 vì không còn thí nghiệm đáng chạy thêm), chấm test cùng ngày.
+Danh sách: các đối chứng (persistence, LK, S-PROG, NowcastNet zero-shot 1 km và 2 km, NowcastNet-FT hai bước,
+SimVP-MSE; STEPS và STLDM chỉ trên `test_indep`), EvoSimVP, EvoSimVP-Ens, EvoSimVP-Ctx, SimVP-FACL-Ctx (một seed) và mô
+hình đề xuất SimVP-FACL-Ctx-Ens. Các hàng ablation và các hướng mở rộng khác chỉ báo trên val.
 
 == Tốc độ và tài nguyên
 

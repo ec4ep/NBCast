@@ -25,7 +25,9 @@ việc trong không gian T(R) = log(1 + R).
   toàn lưới. Latent của VAE có độ lệch chuẩn khoảng 0,17, nên với lịch nhiễu gốc chỉ 3/50 bước có SNR > 1; denoiser
   được train lại trên latent chia cho 0,17, các phần khác đóng băng. Chấm trên `*_indep` với M = 8, 20 bước DDIM.
 
-== Mô hình đề xuất B
+== Họ mô hình B và mô hình đề xuất
+
+Tên trong ngoặc là tên dùng trong bản luận văn cuối (bảng đối chiếu ở @tab-names).
 
 === Kiến trúc
 
@@ -69,8 +71,25 @@ Mọi thành phần chỉ tính trên `loss_mask`:
     [B3], [hàng tốt hơn trong {B1, B2} theo P trên val (là B1) + prior E], [B1],
     [B4 = B], [+ nhánh vượt ngưỡng], [B3],
   ),
-  caption: [Bảng ablation của B: mỗi hàng thêm đúng một thứ và được so cặp với hàng nó thêm vào.],
+  caption: [Bảng ablation của B: mỗi hàng thêm đúng một thứ và được so cặp với hàng nó thêm vào. Tên trong luận văn:
+    B0 SimVP-MSE, B1 SimVP-WL1, B2 SimVP-PCPSD, B2-FACL SimVP-FACL, B3 EvoSimVP-noHead, B4 EvoSimVP.],
 )
+
+=== Mô hình đề xuất cuối: SimVP-FACL-Ctx-Ens
+
+Sau khi có báo cáo ba tầng (@sec-danhgia-popt), hai cấu hình ghép các thành phần có ích được train trên hai backbone
+(D-65): FACL + ngữ cảnh bản 2 + nhánh vượt ngưỡng, có prior E (EvoSimVP-Ctx-FACL) và không có prior (SimVP-FACL-Ctx, tức
+B1 + FACL + ngữ cảnh + H). Hai bản không phân biệt được trên val, nên bản không prior được chọn: nó đơn giản hơn, ít tham
+số hơn (17,8 M) và train nhanh gấp đôi. Mô hình đề xuất gồm:
+
+- *Ba thành viên* SimVP-FACL-Ctx cùng cấu hình, khác seed (một seed train trên laptop RTX 3060 6 GB với gradient
+  checkpointing, cùng số bước); mỗi thành viên dùng checkpoint cuối.
+- *Gộp bằng PMM* @ebert2001pmm: vị trí mưa theo trung bình ba thành viên, phân phối cường độ lấy từ chính các thành viên.
+  Xác suất vượt ngưỡng của ensemble là trung bình xác suất của ba nhánh H.
+- *Ngưỡng quyết định theo lead*: cảnh báo mưa ≥ 10 mm/h khi dự báo vượt ngưỡng P#sub[opt] của lead đó, chọn trên val
+  rồi giữ nguyên trên test.
+
+Mô hình được đóng băng ngày 12/11/2026 với ba checkpoint ghim bằng sha256 (D-70).
 
 == Hướng ngữ cảnh
 
@@ -111,6 +130,14 @@ B4 với E khởi tạo từ weights MRMS (pretrain), so với E khởi tạo ng
 train (chọn ngẫu nhiên, lồng nhau, seed 0). Ở mỗi mức, hai bên cùng số bước. Điểm "100 % + pretrain" chính là B4;
 điểm "100 % từ đầu" train cùng 32.000 bước như B4.
 
+== Các hướng mở rộng khác
+
+Mỗi hướng có giả thuyết ghi trước khi train và được so với đúng mô hình nó thêm vào: *EvoSimVP-DopFiLM* đưa vận tốc
+Doppler qua một nhánh FiLM theo từng pixel thay vì qua encoder ảnh mưa; *EvoSimVP-CMAX* thêm khung CMAX (thông tin chiều
+đứng); *SimVP-FACL-Ctx-Sat* (D-66) thêm 10 kênh ảnh Himawari (ba kênh hồng ngoại C09, C13, C15 ở các thời điểm t#sub[0] − 80/50/20 phút, cộng
+một kênh báo ảnh có đủ hay không) qua FiLM theo pixel, kèm đối chứng *SatShuffle* nhận ảnh của một ngày khác; *EvoSimVP+GAN* trộn dự báo của EvoSimVP với
+NowcastNet-FT-GAN; và hiệu chỉnh xác suất của nhánh H bằng khí hậu theo giờ.
+
 == Huấn luyện chung
 
 - Một vòng train dùng chung cho mọi mô hình học được. AdamW, lr 10#super[−3] cho SimVP, weight decay 0,05 (mạng
@@ -119,6 +146,8 @@ train (chọn ngẫu nhiên, lồng nhau, seed 0). Ở mỗi mức, hai bên cù
   trên trần giờ), để run bị trần giờ cắt trước vẫn được anneal.
 - Ngân sách: trần 12 GPU-giờ mỗi run chính, 6 giờ mỗi run trục D ở mức 25 %, như nhau cho mọi mô hình. B4 dừng ở
   32.000 bước sau 9,7 giờ.
-- Chọn checkpoint: giữa checkpoint tốt nhất theo `val_indep` và checkpoint cuối, chọn theo P trên toàn val.
+- Chọn checkpoint: giữa checkpoint tốt nhất theo `val_indep` và checkpoint cuối, chọn theo P trên toàn val. Với các
+  mô hình train sau D-64 (kể cả mô hình đề xuất), dùng checkpoint cuối, vì chọn theo P thô trong lúc train chủ yếu bám
+  theo bias.
 - Phần cứng: RTX 3060 12 GB, chạy liên tục qua một hàng đợi; một số run trục D chạy trên RTX 3060 Laptop 6 GB với
   cùng config và cùng số bước.

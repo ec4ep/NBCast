@@ -4,7 +4,7 @@ Bản nháp Typst của toàn bộ luận văn, viết ngày 03/11/2026. Đây *
 (`~/Documents/ecaep/datn` vẫn khóa theo D-12): học viên tự chép các chương sang template chính thức.
 
 - `main.typ`: trang bìa, tóm tắt, mục lục, các chương, tài liệu tham khảo.
-- `lib.typ`: hàm đọc số và dựng bảng. **Mọi số kết quả** đọc từ `docs/results/thesis_prelim.json`, báo cáo do
+- `lib.typ`: hàm đọc số và dựng bảng. **Mọi số kết quả** đọc từ `docs/results/thesis_final.json` (val) và `docs/results/thesis_test.json` (test), báo cáo do
   harness sinh từ thư mục chấm điểm (CONSTRAINTS C4). Không gõ số kết quả bằng tay vào các chương.
 - `chapters/`: nội dung. Khung xanh `#prelim[...]` là kết quả sơ bộ trên val; khung vàng `#pending[ngày][...]` là phần
   đang chạy, ghi giả thuyết chốt trước. Dấu † (`#cvk`) là số trích từ bài báo chưa đối chiếu bản gốc.
