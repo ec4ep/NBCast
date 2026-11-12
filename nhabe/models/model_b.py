@@ -18,6 +18,10 @@ C-film (`vel_film`, D-59): the velocity channels skip SimVP's frame encoder (tra
 own small encoder (AuxFiLM) into a per-pixel FiLM of the translator output, zero-initialised like B4-ctx's.
 B4-cmax (`cmax_film`, D-62): the same branch on the column maximum of the last three input frames (nhabe.data.cmax),
 the vertical structure the low-level hybrid scan misses; batches carry "cmax" (CmaxCrops).
+Satellite row (`sat_film`, D-66): the same branch on Himawari brightness temperature (nhabe.data.himawari, 3 bands at
+t0 - 80/50/20 min); batches carry "sat" (SatCrops); `sat_shuffle` = the control reading another day's satellite.
+At most one per-pixel branch (velocity, cmax, satellite); it may be combined with B4-ctx's channel-wise time FiLM,
+the two (gamma, beta) are added (both start at zero).
 Building blocks: nhabe.models.b_parts. Losses use the loss mask only.
 """
 
@@ -45,6 +49,7 @@ PRIOR_LR_RATIO = 0.1  # the pretrained evolution network learns slower, as in No
 N_VEL = 13  # nhabe.data.velocity.velocity_channels
 VEL_FILM_LR_RATIO = 10.0  # C-film's new branch learns faster than the converged B4 it modulates (D-59)
 N_CMAX = 4  # nhabe.data.cmax.N_CMAX
+N_SAT = 10  # nhabe.data.himawari.N_SAT
 
 
 def weighted_l1(pred_mm: torch.Tensor, y: torch.Tensor, mask: torch.Tensor) -> torch.Tensor:
@@ -100,6 +105,8 @@ class TorchForecaster:
                 kw["clim"] = torch.from_numpy(self.model.climatology.at(event_id))[None].to(device)
             if getattr(self.model, "cmax_film", False):
                 kw["cmax"] = torch.from_numpy(self.model.cmax_reader.input(event_id))[None].to(device)
+            if getattr(self.model, "sat_film", False):
+                kw["sat"] = torch.from_numpy(self.model.sat_reader.input(event_id))[None].to(device)
             if self.exceedance_thresholds:
                 y, probs = self.model.predict_mm(xt, with_probs=True, **kw)
                 self.exceedance_probs = probs[0].float().cpu().numpy()
@@ -114,7 +121,8 @@ class ModelB(nn.Module):
                  ckpt_prior: bool = False, facl: float = 0.0, facl_alpha: float = 0.1, time_ctx: bool = False,
                  select_split: str = "val", film_ctx: bool = False, clim_ctx: bool = False,
                  climatology: HourlyClimatology | None = None, vel_film: bool = False, cmax_film: bool = False,
-                 film_lr_ratio: float = VEL_FILM_LR_RATIO, **simvp_args):
+                 film_lr_ratio: float = VEL_FILM_LR_RATIO, sat_film: bool = False, sat_shuffle: int | None = None,
+                 sat_root: str = "data/himawari", **simvp_args):
         """ckpt_prior: recompute the evolution prior in the backward pass instead of storing its activations (exact:
         its normalisation is frozen, so the recomputation sees the same weights and statistics; 29/10, for the 6 GB
         GPU of the personal laptop). facl / facl_alpha: weight and α of the FACL term (B2-FACL, D-45); its FAL/FCL
@@ -125,7 +133,10 @@ class ModelB(nn.Module):
         repo's meta/context/hourly_climatology.npz. vel_film: C-film (D-59), the velocity (velocity = true) goes
         through AuxFiLM instead of SimVP's input frames. cmax_film: B4-cmax (D-62), the column maximum through an
         AuxFiLM; batches carry "cmax", forecasts read it with `cmax_reader`. film_lr_ratio: the AuxFiLM branch's lr
-        over cfg.lr (10 for C-film, which starts from a converged B4; 1 for B4-cmax, trained from scratch)."""
+        over cfg.lr (10 for C-film, which starts from a converged B4; 1 for B4-cmax, trained from scratch).
+        sat_film: the satellite row (D-66), Himawari through an AuxFiLM; batches carry "sat", forecasts read it with
+        `sat_reader` (files under sat_root, relative to the repo); sat_shuffle: seed of the day permutation of the
+        shuffled-satellite control (None = the real satellite)."""
         super().__init__()
         if loss not in LOSSES:
             raise ValueError(f"loss {loss!r} not in {LOSSES}")
@@ -135,8 +146,11 @@ class ModelB(nn.Module):
             raise ValueError("FACL is added to the weighted L1 (B2-FACL = B1 + FACL)")
         if vel_film and not velocity:
             raise ValueError("vel_film reads the velocity channels: set velocity = true too")
-        if film_ctx + vel_film + cmax_film > 1:
-            raise ValueError("one FiLM input at a time: film_ctx, vel_film and cmax_film all modulate the translator")
+        if vel_film + cmax_film + sat_film > 1:
+            raise ValueError("one per-pixel FiLM branch at a time: vel_film, cmax_film and sat_film each modulate the "
+                             "translator (film_ctx may be added to one of them)")
+        if sat_shuffle is not None and not sat_film:
+            raise ValueError("sat_shuffle is the control of the satellite row: set sat_film = true too")
         if select_split not in ("val", "val_indep"):
             raise ValueError(f"select_split must be 'val' or 'val_indep', got {select_split!r}")
         self.select_split = select_split
@@ -154,6 +168,8 @@ class ModelB(nn.Module):
         self.prior = EvolutionPrior(weights=PRIORS[prior]) if prior else None
         self.vel_film, self.cmax_film, self.film_lr_ratio = vel_film, cmax_film, film_lr_ratio
         self.cmax_reader = None  # nhabe.data.cmax.CmaxReader, set by `nhabe train` / eval_forecaster for B4-cmax
+        self.sat_film, self.sat_shuffle, self.sat_root = sat_film, sat_shuffle, sat_root
+        self.sat_reader = None  # nhabe.data.himawari.SatReader, set by `nhabe train` / eval_forecaster (D-66)
         self.net = SimVP(t_in=(29 if prior else 9) + (N_VEL if velocity and not vel_film else 0)
                          + (N_TIME if time_ctx else 0)
                          + (N_CLIM if clim_ctx else 0), t_out=20, c_in=1, t_mid=9, **simvp_args)
@@ -166,14 +182,18 @@ class ModelB(nn.Module):
         width = self.net.t_out * self.net.dec.readout.in_channels
         self.vfilm = AuxFiLM(width) if vel_film else None
         self.cfilm = AuxFiLM(width, n_in=N_CMAX) if cmax_film else None
+        self.sfilm = AuxFiLM(width, n_in=N_SAT) if sat_film else None
         self.head = ExceedanceHead(c_feat=self.net.dec.readout.in_channels) if exceedance else None
         self.exceedance_thresholds = self.head.thresholds if exceedance else None
         self.train()  # applies the prior's frozen normalisation now, not only after the loop calls train()
 
     def forward_parts(self, x_mm: torch.Tensor, vel: torch.Tensor | None = None, tctx: torch.Tensor | None = None,
-                      clim: torch.Tensor | None = None, cmax: torch.Tensor | None = None) -> dict[str, torch.Tensor]:
-        """(B, 9, H, W) mm/h [+ vel (B, 13, H, W)] [+ tctx (B, 4)] [+ clim (B, 3, H, W)] -> pred_t (B, 20, H, W) in
-        T space, plus the prior's output and the head's logits."""
+                      clim: torch.Tensor | None = None, cmax: torch.Tensor | None = None,
+                      sat: torch.Tensor | None = None) -> dict[str, torch.Tensor]:
+        """(B, 9, H, W) mm/h [+ vel (B, 13, H, W)] [+ tctx (B, 4)] [+ clim (B, 3, H, W)] [+ cmax (B, 4, H, W)]
+        [+ sat (B, 10, H, W)] -> pred_t (B, 20, H, W) in T space, plus the prior's output and the head's logits."""
+        if self.sat_film and sat is None:
+            raise ValueError("satellite model needs batch['sat'] (nhabe.data.himawari.SatCrops)")
         if self.velocity and vel is None:
             raise ValueError("velocity model needs the 13 velocity channels (batch['vel'], VelocityCrops)")
         if (self.time_ctx or self.film_ctx) and tctx is None:
@@ -203,10 +223,16 @@ class ModelB(nn.Module):
         if self.velocity and not self.vel_film:  # outermost: C's init (c_init) puts the base model's frames,
             inp = torch.cat((vel[:, :, None].to(inp.dtype), inp), 1)  # context frames included, right after (D-57)
         film = self.film(tctx.float()).chunk(2, dim=1) if self.film is not None else None
+        aux = None
         if self.vfilm is not None:
-            film = self.vfilm(vel.to(inp.dtype))
+            aux = self.vfilm(vel.to(inp.dtype))
         if self.cfilm is not None:
-            film = self.cfilm(cmax.to(inp.dtype))
+            aux = self.cfilm(cmax.to(inp.dtype))
+        if self.sfilm is not None:
+            aux = self.sfilm(sat.to(inp.dtype))
+        if aux is not None:  # per-pixel branch, plus the channel-wise time FiLM when both exist (sum of the terms)
+            film = aux if film is None else tuple(a + c[:, :, None, None].to(a.dtype) for a, c in zip(aux, film,
+                                                                                                      strict=True))
         out, feat = self.net(inp, return_features=True, film=film)
         out = out.squeeze(2)
         parts["pred_t"] = (T(x_evo.clamp(min=0)) + out.float()) if self.prior is not None else out
@@ -215,19 +241,20 @@ class ModelB(nn.Module):
         return parts
 
     def forward_t(self, x_mm: torch.Tensor, vel: torch.Tensor | None = None, tctx: torch.Tensor | None = None,
-                  clim: torch.Tensor | None = None, cmax: torch.Tensor | None = None) -> torch.Tensor:
-        return self.forward_parts(x_mm, vel, tctx, clim, cmax)["pred_t"]
+                  clim: torch.Tensor | None = None, cmax: torch.Tensor | None = None,
+                  sat: torch.Tensor | None = None) -> torch.Tensor:
+        return self.forward_parts(x_mm, vel, tctx, clim, cmax, sat)["pred_t"]
 
     def predict_mm(self, x_mm: torch.Tensor, with_probs: bool = False, vel: torch.Tensor | None = None,
                    tctx: torch.Tensor | None = None, clim: torch.Tensor | None = None,
-                   cmax: torch.Tensor | None = None):
-        parts = self.forward_parts(x_mm, vel, tctx, clim, cmax)
+                   cmax: torch.Tensor | None = None, sat: torch.Tensor | None = None):
+        parts = self.forward_parts(x_mm, vel, tctx, clim, cmax, sat)
         y = torch.expm1(parts["pred_t"].float()).clamp(min=0)
         return (y, torch.sigmoid(parts["logits"].float())) if with_probs else y
 
     def param_groups(self, cfg: TrainConfig) -> dict[str, list[dict]]:
         prior = set(map(id, self.prior.parameters())) if self.prior is not None else set()
-        branch = self.vfilm or self.cfilm
+        branch = self.vfilm or self.cfilm or self.sfilm
         aux = set(map(id, branch.parameters())) if branch is not None else set()
         groups = [{"params": [p for p in self.parameters() if id(p) not in prior | aux]}]
         if self.prior is not None:
@@ -242,7 +269,8 @@ class ModelB(nn.Module):
         """Loss terms ("loss" = the total); with return_parts also forward_parts' dict of the same forward pass
         (model A's joint stage adds its flow-matching loss on top without a second pass through B)."""
         x, y, mask = batch["x"], batch["y"], batch["mask"]
-        parts = self.forward_parts(x, batch.get("vel"), batch.get("tctx"), batch.get("clim"), batch.get("cmax"))
+        parts = self.forward_parts(x, batch.get("vel"), batch.get("tctx"), batch.get("clim"), batch.get("cmax"),
+                                   batch.get("sat"))
         pred_t = parts["pred_t"].float()
         if self.loss_kind == "mse_T":
             n = mask.sum().clamp(min=1)
@@ -282,8 +310,8 @@ class ModelB(nn.Module):
         own = self.state_dict()
         if all(state[k].shape == v.shape for k, v in own.items() if k in state):
             new = [k for k in own if k not in state]
-            if new and all(k.startswith(("vfilm.", "cfilm.")) for k in new) and set(state) <= set(own):
-                self.load_state_dict(state, strict=False)  # C-film, B4-cmax: only the zero-initialised branch is new
+            if new and all(k.startswith(("vfilm.", "cfilm.", "sfilm.")) for k in new) and set(state) <= set(own):
+                self.load_state_dict(state, strict=False)  # C-film, B4-cmax, satellite: only the zero-init branch
             else:
                 self.load_state_dict(state)
             return
@@ -329,6 +357,11 @@ def eval_forecaster(cfg: dict) -> TorchForecaster:
         from nhabe.data.cmax import CmaxReader
 
         model.cmax_reader = CmaxReader(Path(cfg.get("root", DATA_ROOT)).expanduser())
+    if model.sat_film:
+        from nhabe.data.himawari import SatReader
+
+        # eval key `sat_shuffle`: score a satellite model with another day's satellite (D-69 inference ablation)
+        model.sat_reader = SatReader(REPO / model.sat_root, shuffle=cfg.get("sat_shuffle", model.sat_shuffle))
     f = model.forecaster(velocity_reader=vreader)
     f.name, f.checkpoint = cfg.get("name", model.name), model.checkpoint
     return f

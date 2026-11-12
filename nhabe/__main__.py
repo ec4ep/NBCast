@@ -27,8 +27,9 @@ from nhabe.data.masks import MaskConfig, load_clutter
 from nhabe.data.reader import EventReader
 from nhabe.data.sampler import load_weights, restrict, select_days
 from nhabe.data.splits import load_split
-from nhabe.eval.freeze import freeze_config, verify_checkpoint
+from nhabe.eval.freeze import freeze_config, verify_checkpoint, verify_checkpoints
 from nhabe.eval.harness import evaluate
+from nhabe.eval.provenance import NOT_MODEL, model_identity
 from nhabe.eval.report import check_results, write_report
 from nhabe.forecasters.mix import ModelMix
 from nhabe.forecasters.nowcastnet import NowcastNetZS
@@ -113,9 +114,6 @@ def cases_for(split: str, manifest: Path | None, root: Path, subset: str | None 
 TRAIN_TOML_EXTRAS = {"root", "val_limit", "device"}  # train TOML keys that are not TrainConfig fields
 
 
-# eval TOML keys that say where and how to score, not which model: left out of the model's identity
-NOT_MODEL = {"split", "out", "limit", "frozen", "manifest", "subset", "groups", "root", "name", "device",
-             "clutter_dir", "region_side", "workers"}
 
 
 def _mix_forecaster(cfg: dict) -> ModelMix:
@@ -134,13 +132,10 @@ def _mix_forecaster(cfg: dict) -> ModelMix:
 def _model_id(cfg: dict, forecaster) -> str:
     """Which model scored: its eval settings plus, for a trained model, the sha256 of the checkpoint it loaded.
     Test P_QM fits its map on the val run of the same model_id only (D-30)."""
-    ident = {k: v for k, v in cfg.items() if k not in NOT_MODEL}
     ckpt = getattr(forecaster, "checkpoint", None)
-    if ckpt is not None:
-        ident["checkpoint_sha256"] = _sha256(Path(ckpt))
-    if getattr(forecaster, "checkpoints", None):  # a seed ensemble (D-58): every member's checkpoint
-        ident["checkpoints_sha256"] = [_sha256(Path(c)) for c in forecaster.checkpoints]
-    return hashlib.sha256(json.dumps(ident, sort_keys=True, default=str).encode()).hexdigest()
+    ckpts = getattr(forecaster, "checkpoints", None)  # a seed ensemble (D-58): every member's checkpoint
+    return model_identity(cfg, _sha256(Path(ckpt)) if ckpt is not None else None,
+                          [_sha256(Path(c)) for c in ckpts] if ckpts else None)
 
 
 def cmd_eval(config: Path) -> dict:
@@ -161,6 +156,7 @@ def cmd_eval(config: Path) -> dict:
         out = out.with_name(f"{out.name}_limit{limit}")
     forecaster = MODELS[model](cfg)
     verify_checkpoint(cfg, getattr(forecaster, "checkpoint", None))  # a frozen model is the one that was frozen
+    verify_checkpoints(cfg, getattr(forecaster, "checkpoints", None))  # ... and every member of a frozen ensemble
     provenance = {"split_manifest": _sha256(manifest),
                   "clutter": _sha256(Path(clutter_dir) / "clutter.png") if clutter_dir else "none",
                   "limit": limit, "subset": cfg.get("subset"), "model_id": _model_id(cfg, forecaster)}
@@ -224,6 +220,10 @@ def cmd_train(config: Path) -> dict:
         from nhabe.data.cmax import CmaxReader
 
         model.cmax_reader = CmaxReader(root)
+    if getattr(model, "sat_film", False):  # satellite row (D-66): training crops and validation forecasts
+        from nhabe.data.himawari import SatReader
+
+        model.sat_reader = SatReader(REPO / model.sat_root, shuffle=model.sat_shuffle)
     meta = vel_meta | {"deployed": deployed_stamp(), "split_manifest": _sha256(manifest),
             "clutter": _sha256(clutter_dir / "clutter.png"),
             "sampler_weights": _sha256(REPO / "meta" / "sampler" / "weights.npz"), "n_train_windows": len(ids),

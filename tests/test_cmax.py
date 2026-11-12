@@ -96,9 +96,10 @@ def test_b4_cmax_starts_as_b4_and_then_reads_the_cmax():
     assert len(branch) == 1 and branch[0]["lr"] == pytest.approx(m.cfg.lr) and branch[0]["weight_decay"] == 0.0
 
 
-def test_one_film_input_at_a_time():
-    with pytest.raises(ValueError, match="one"):
-        model(cmax_film=True, film_ctx=True)
+def test_one_per_pixel_branch_at_a_time_but_the_time_film_may_join():
+    with pytest.raises(ValueError, match="one per-pixel"):
+        model(cmax_film=True, sat_film=True)
+    model(cmax_film=True, film_ctx=True)  # the channel-wise time FiLM adds to the per-pixel branch (D-66)
 
 
 def test_forecaster_reads_the_case_cmax(tmp_path):

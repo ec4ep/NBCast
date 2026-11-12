@@ -210,6 +210,26 @@ def test_velocity_on_b4_ctx_starts_as_b4_ctx():
     torch.testing.assert_close(p_c, p_s, rtol=1e-4, atol=1e-4)
 
 
+@pytest.mark.parametrize("prior", [None, "random"])
+def test_ctx_facl_rows_train_and_forecast_with_the_exceedance_head(prior):
+    """D-65: FACL + context + exceedance head on both backbones (no prior = B1-ctx-FACL, prior = B4-ctx-FACL)."""
+    torch.manual_seed(0)
+    m = ModelB(TrainConfig(run="b_ctx_facl", model="model_b", lr=1e-3), loss="wl1", prior=prior, film_ctx=True,
+               clim_ctx=True, climatology=hour_maps(32), facl=0.005, facl_alpha=0.1, exceedance=True, lam_cls=0.1,
+               **SMALL)
+    m.cfg.max_steps = 100
+    b = batch()
+    clim = torch.from_numpy(np.stack([m.climatology.at(e) for e in ("202007011220", "202007010220")]))
+    opt = {"main": torch.optim.SGD(m.parameters(), lr=0.0)}
+    for step in (0, 99):  # FCL at the start of the FACL schedule, FAL at its end
+        assert np.isfinite(m.training_step(b | {"clim": clim}, opt, step)["loss"])
+    m.eval()
+    fc = TorchForecaster(m, "b_ctx_facl")
+    y = fc.predict(b["x"][0].numpy(), event_id="202007011220", seed=0)
+    assert y.shape == (1, 20, 32, 32) and np.isfinite(y).all()
+    assert fc.exceedance_probs.shape[-3:] == (20, 32, 32)
+
+
 def test_climatology_frames_are_read_and_the_forecaster_builds_both_contexts():
     m = ctx_model()
     assert m.net.t_in == 29 + N_CLIM
