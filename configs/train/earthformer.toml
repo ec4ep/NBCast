@@ -1,0 +1,21 @@
+# Earthformer baseline (D-71): the official cuboid Transformer (Gao et al. 2022, vendored third_party/earthformer,
+# cfg_sevir.yaml architecture, 8.7 M parameters), 9 -> 20 frames on whole 512² frames, MSE in T = log1p space
+# like B0. Added after the 12/11 freeze, scored on val / val_indep only (never on test, C7).
+# Paper optimiser: AdamW lr 1e-3, weight decay 0, clip 1.0; the shared loop adds the 500-step warmup + cosine and
+# the 12-hour cap (D-27) like every other model. Batch 1 on 512² (8.6 GB, 0.61 s per fp32 step, measured 13/11 on
+# the RTX 3060; the B models: 256² crops, batch 2).
+run = "earthformer"
+model = "earthformer"
+lr = 1e-3
+weight_decay = 0.0
+batch_size = 1
+crop = 512  # informational: whole frames (FullFrames)
+max_steps = 60000  # cosine length as B0/B1; the 12-hour cap cuts first if s/iter is above ~0.55
+max_hours = 12.0
+final_reserve_h = 2.5
+val_every = 7500
+log_every = 50
+seed = 0
+
+[model_args]
+size = 512

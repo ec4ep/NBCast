@@ -1,0 +1,17 @@
+# Smoke run of the Earthformer baseline (D-71): finite losses, s/iter and peak VRAM on whole 512² frames,
+# batch 1, bf16 autocast, one validation pass on 8 cases. Not reported.
+run = "earthformer_smoke"
+model = "earthformer"
+lr = 1e-3
+weight_decay = 0.0
+batch_size = 1
+crop = 512  # informational: Earthformer trains on whole frames (FullFrames), not on the sampler's 256² crops
+max_steps = 300
+val_every = 250
+log_every = 25
+max_hours = 1.0
+final_reserve_h = 0.2
+val_limit = 8
+
+[model_args]
+size = 512

@@ -35,6 +35,7 @@ from nhabe.forecasters.mix import ModelMix
 from nhabe.forecasters.nowcastnet import NowcastNetZS
 from nhabe.forecasters.persistence import Persistence
 from nhabe.forecasters.pysteps_models import PystepsLK, PystepsSPROG, PystepsSTEPS
+from nhabe.models.earthformer import eval_forecaster as earthformer_forecaster
 from nhabe.models.model_a import eval_forecaster as model_a_forecaster
 from nhabe.models.model_b import ensemble_forecaster as model_b_ens_forecaster
 from nhabe.models.model_b import eval_forecaster as model_b_forecaster
@@ -62,6 +63,7 @@ MODELS = {
     "model_b": model_b_forecaster,
     "model_b_ens": model_b_ens_forecaster,
     "stldm": stldm_forecaster,
+    "earthformer": earthformer_forecaster,  # D-71 baseline
     "nowcastnet_ft": nowcastnet_ft_forecaster,
     "mix": lambda cfg: _mix_forecaster(cfg),
 }

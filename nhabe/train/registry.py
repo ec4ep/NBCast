@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
+from nhabe.models.earthformer import Earthformer
 from nhabe.models.model_a import ModelA
 from nhabe.models.model_b import ModelB
 from nhabe.models.nowcastnet_ft import NowcastNetFT
@@ -19,4 +20,5 @@ TRAIN_MODELS: dict[str, Callable[[TrainConfig], TrainableModel]] = {
     "model_b": lambda cfg: ModelB(cfg, **cfg.model_args),
     "nowcastnet_ft": lambda cfg: NowcastNetFT(cfg, **cfg.model_args),
     "stldm": lambda cfg: STLDM(cfg, **cfg.model_args),
+    "earthformer": lambda cfg: Earthformer(cfg, **cfg.model_args),  # D-71 baseline
 }

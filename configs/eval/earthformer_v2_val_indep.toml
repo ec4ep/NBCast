@@ -1,0 +1,8 @@
+# Earthformer baseline (configs/train/earthformer_v2.toml, D-71), the checkpoint chosen on all val cases
+# (runs/earthformer_v2/selected.json), full metrics. Added after the 12/11 freeze: val / val_indep only, never test.
+model = "earthformer"
+split = "val_indep"
+train_config = "configs/train/earthformer_v2.toml"
+ckpt = "selected"
+out = "runs/eval/earthformer_v2/val_indep"
+workers = 3

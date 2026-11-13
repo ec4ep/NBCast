@@ -115,6 +115,10 @@ def train(cfg: TrainConfig, model: TrainableModel, reader: EventReader, train_id
         model.load_init(state) if hasattr(model, "load_init") else model.load_state_dict(state)
     # crops are drawn with replacement; a resumed run draws a fresh stream (seed + step), not a replay
     ds = WeightedCrops(reader, train_ids, weights, "train", cfg=sampler_cfg or SamplerConfig(), seed=cfg.seed + step)
+    if getattr(model, "full_frame", False):  # Earthformer (D-71): whole 512² frames, one item per window
+        from nhabe.models.earthformer import FullFrames
+
+        ds = FullFrames(ds)
     if vel_reader is not None:
         from nhabe.data.velocity import VelocityCrops
 
