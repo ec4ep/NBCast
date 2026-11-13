@@ -18,6 +18,7 @@ runs = [
   "runs/eval/b0/val",
   "runs/eval/b0_seed1/val",
   "runs/eval/b0_seed2/val",
+  "runs/eval/earthformer_v2/val",        # D-71: Earthformer, added after the freeze, val only (lr 1e-4; 1e-3 collapsed)
   "runs/eval/b1/val",
   "runs/eval/b2/val",
   "runs/eval/b2_facl/val",
@@ -58,6 +59,7 @@ runs = [
   "runs/eval/nowcastnet_ft_evo/val_indep",
   "runs/eval/nowcastnet_ft_gan/val_indep",
   "runs/eval/b0/val_indep",
+  "runs/eval/earthformer_v2/val_indep",  # D-71
   "runs/eval/b1/val_indep",
   "runs/eval/b2/val_indep",
   "runs/eval/b2_facl/val_indep",
@@ -100,7 +102,8 @@ pairs = [["b1", "b0"], ["b2", "b1"], ["b2_facl", "b1"], ["b3", "b1"], ["b4", "b3
          ["b1_ctx_facl_ens", "b1_ctx_facl"], ["b1_ctx_facl_ens", "b4_ens"], ["b1_ctx_facl_sat", "b1_ctx_facl"],
          ["b1_ctx_facl_satshuf", "b1_ctx_facl"], ["b1_ctx_facl_sat", "b1_ctx_facl_satshuf"],
          ["b1_ctx_facl_sat", "b1_ctx_facl_sat_shufin"], ["b1_ctx_facl_sat_s1_lap", "b1_ctx_facl_s1_lap"],
-         ["b1_ctx_facl_sat_s1_lap", "b1_ctx_facl_sat_s1_lap_shufin"]]
+         ["b1_ctx_facl_sat_s1_lap", "b1_ctx_facl_sat_s1_lap_shufin"],
+         ["earthformer_v2", "b0"], ["earthformer_v2", "nowcastnet_ft_gan"]]  # D-71: same MSE-in-T loss as b0
 [combine]  # life-cycle stage x local hour of t0 (diagnostic 30/10) summed back to the D-39 stages
 "initiation+growth" = ["initiation-morning", "initiation-midday", "initiation-evening", "initiation-night",
                        "growth-morning", "growth-midday", "growth-evening", "growth-night"]
