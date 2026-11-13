@@ -1,5 +1,5 @@
-"""Chapter-6 figures of the thesis from a report JSON (nhabe report): P / P_QM / P_opt per model, paired differences to the
-reference, and CSI per lead. Display names follow the report draft (D-70 naming).
+"""Chapter-6 figures of the thesis from a report JSON (nhabe report): P / P_QM / P_opt per model, paired differences to
+the reference, and CSI per lead. Display names follow the report draft (D-70 naming).
 
     python tools/thesis_figs.py runs/reports/thesis_final/thesis_final.json OUT_DIR [--split val]
 """
@@ -17,13 +17,15 @@ import matplotlib.pyplot as plt  # noqa: E402
 
 NAMES = {
     "persistence": "Persistence", "lk_b0": "pysteps LK", "sprog_c6_ar2": "pysteps S-PROG",
-    "steps_c6_ar1_m8": "pysteps STEPS", "nowcastnet_zs": "NowcastNet ZS 1 km", "nowcastnet_zs_2km": "NowcastNet ZS 2 km",
+    "steps_c6_ar1_m8": "pysteps STEPS", "nowcastnet_zs": "NowcastNet ZS 1 km",
+    "nowcastnet_zs_2km": "NowcastNet ZS 2 km",
     "nowcastnet_ft_evo": "NowcastNet-FT-Evo", "nowcastnet_ft_gan": "NowcastNet-FT-GAN", "stldm_s017": "STLDM",
-    "b0": "SimVP-MSE", "b1": "SimVP-WL1", "b2": "SimVP-PCPSD", "b2_facl": "SimVP-FACL", "b3": "EvoSimVP-noHead",
-    "b4": "EvoSimVP", "b4_time": "EvoSimVP-Time", "b4_ctx": "EvoSimVP-Ctx", "b4_ens": "EvoSimVP-Ens",
-    "d_random_100": "EvoSimVP-Scratch", "b4_cmax": "EvoSimVP-CMAX", "b4_gan": "EvoSimVP+GAN",
-    "b4_ctx_facl": "EvoSimVP-Ctx-FACL", "b1_ctx_facl": "SimVP-FACL-Ctx", "b1_ctx_facl_ens": "SimVP-FACL-Ctx-Ens",
-    "b1_ctx_facl_sat": "SimVP-FACL-Ctx-Sat", "b1_ctx_facl_satshuf": "SimVP-FACL-Ctx-SatShuffle",
+    "b0": "SimVP-MSE", "b1": "SimVP+WL1", "b2": "SimVP+WL1+PCPSD", "b2_facl": "SimVP+WL1+FACL",
+    "b3": "SimVP+Evo-noHead",
+    "b4": "SimVP+Evo", "b4_time": "SimVP+Evo+Time", "b4_ctx": "SimVP+Evo+Ctx", "b4_ens": "SimVP+Evo×3",
+    "d_random_100": "SimVP+Evo-scratch", "b4_cmax": "SimVP+Evo+CMAX", "b4_gan": "SimVP+Evo+GAN",
+    "b4_ctx_facl": "NBCast+Evo", "b1_ctx_facl": "NBCast (seed 0)", "b1_ctx_facl_ens": "NBCast",
+    "b1_ctx_facl_sat": "NBCast+Sat", "b1_ctx_facl_satshuf": "NBCast+Sat-ctrl",
 }
 MAIN = ["persistence", "lk_b0", "sprog_c6_ar2", "nowcastnet_zs_2km", "nowcastnet_ft_evo", "nowcastnet_ft_gan", "b0",
         "b1", "b2_facl", "b4", "b4_ens", "b4_ctx", "b4_ctx_facl", "b1_ctx_facl", "b1_ctx_facl_sat",

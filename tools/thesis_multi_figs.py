@@ -1,8 +1,9 @@
-"""Chapter-6 multi-criteria figures (val) with the final model SimVP-FACL-Ctx-Ens.
+"""Chapter-6 multi-criteria figures (val) with the final model NBCast.
 
 Inputs are produced read-only on the GPU host by ~/report_figs/multi_data_final.py (per-lead scores, pooled CSI with
 the harness day-block bootstrap, FSS, exceedance reliability) and psd_data_final.py (absolute RAPSD summed over the 30
-val showcase cases; psd_indep_final.py gives the val_indep RAPSD actually plotted), plus the report JSON for P / P_QM / P_opt.
+val showcase cases; psd_indep_final.py gives the val_indep RAPSD actually plotted), plus the report JSON for
+P / P_QM / P_opt.
 
     python tools/thesis_multi_figs.py MULTI.json PSD.json docs/results/thesis_final.json OUT_DIR
 """
@@ -19,7 +20,6 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 from matplotlib.ticker import FuncFormatter  # noqa: E402
-
 from thesis_figs import NAMES  # noqa: E402
 
 FINAL = "b1_ctx_facl_ens"
