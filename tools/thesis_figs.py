@@ -20,7 +20,8 @@ NAMES = {
     "steps_c6_ar1_m8": "pysteps STEPS", "nowcastnet_zs": "NowcastNet ZS 1 km",
     "nowcastnet_zs_2km": "NowcastNet ZS 2 km",
     "nowcastnet_ft_evo": "NowcastNet-FT-Evo", "nowcastnet_ft_gan": "NowcastNet-FT-GAN", "stldm_s017": "STLDM",
-    "b0": "SimVP-MSE", "b1": "SimVP+WL1", "b2": "SimVP+WL1+PCPSD", "b2_facl": "SimVP+WL1+FACL",
+    "b0": "SimVP-MSE", "earthformer_v2": "Earthformer",
+    "b1": "SimVP+WL1", "b2": "SimVP+WL1+PCPSD", "b2_facl": "SimVP+WL1+FACL",
     "b3": "SimVP+Evo-noHead",
     "b4": "SimVP+Evo", "b4_time": "SimVP+Evo+Time", "b4_ctx": "SimVP+Evo+Ctx", "b4_ens": "SimVP+Evo×3",
     "d_random_100": "SimVP+Evo-scratch", "b4_cmax": "SimVP+Evo+CMAX", "b4_gan": "SimVP+Evo+GAN",
@@ -28,7 +29,7 @@ NAMES = {
     "b1_ctx_facl_sat": "NBCast+Sat", "b1_ctx_facl_satshuf": "NBCast+Sat-ctrl",
 }
 MAIN = ["persistence", "lk_b0", "sprog_c6_ar2", "nowcastnet_zs_2km", "nowcastnet_ft_evo", "nowcastnet_ft_gan", "b0",
-        "b1", "b2_facl", "b4", "b4_ens", "b4_ctx", "b4_ctx_facl", "b1_ctx_facl", "b1_ctx_facl_sat",
+        "earthformer_v2", "b1", "b2_facl", "b4", "b4_ens", "b4_ctx", "b4_ctx_facl", "b1_ctx_facl", "b1_ctx_facl_sat",
         "b1_ctx_facl_ens"]
 FINAL = "b1_ctx_facl_ens"
 
