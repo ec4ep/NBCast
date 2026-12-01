@@ -1,95 +1,94 @@
-# rainfall-forecast — short-term rainfall forecasting based on radar imagery
+# NBCast
 
-Code of a master's thesis: **"Short-term rainfall forecasting based on radar imagery"** (D-18), for the Nhà Bè
-weather radar (southern Vietnam). "Short-term" means 0–3 h ahead from radar images only: 9 input frames → 20
-forecast frames, 10 min apart, on a 512 × 512 km grid at 1 km, rain rate in mm/h (D-10).
+Rainfall nowcasting for the Nhà Bè weather radar in Ho Chi Minh City. This is the code for my graduation
+thesis at HCMUT (2026), "Short-term rainfall forecasting based on radar imagery".
 
-The thesis builds a new model (B: physics prior + residual network; A: B + a flow-matching head; C: A + Doppler
-velocity) and compares it fairly with persistence, pysteps (LK, S-PROG, STEPS), NowcastNet (zero-shot and
-fine-tuned), SimVP-v2 and STLDM: same cases, same masks, one scoring script.
+The model looks at the last 9 radar frames (90 minutes) and predicts the next 20, one every 10 minutes, so up
+to 3 hours ahead. Each frame covers 512 x 512 km at 1 km resolution, in mm/h. I focus on heavy rain
+(10 mm/h and above) between 70 and 180 minutes ahead, which is where simple extrapolation stops working.
 
-Decisions are in `DECISIONS-nhabe-nowcast.md` (highest authority), the design in `docs/specs/SPEC-nhabe-nowcast.md`,
-the quality bar in `CONSTRAINTS.md`, the plan in `docs/specs/TASKS-nhabe-nowcast.md`.
+## The model
+
+NBCast is three SimVP-v2 networks trained with different seeds and merged with probability matching. Each
+network:
+
+- is trained with an L1 loss weighted toward heavy rain, plus a small spectral (FACL) term;
+- also gets the time of day, the season and three climatology maps as inputs;
+- has a second head that predicts the probability of rain above each threshold.
+
+The rain/no-rain threshold is tuned separately for each lead time on the validation set. In the configs, the
+final run is called `b1_ctx_facl_ens`.
+
+Baselines:
+
+- persistence;
+- pysteps: Lucas-Kanade, S-PROG and STEPS;
+- NowcastNet: the pretrained model, and a version I fine-tuned on this radar;
+- STLDM;
+- Earthformer.
+
+Some ideas did not help and are discussed in the thesis: a flow-matching head, Doppler velocity, column-max
+input, Himawari satellite data, and NowcastNet's evolution network used as a prior.
+
+## Results
+
+The test set covers April to June 2023: 4,230 cases, scored once after every model was frozen. The score is
+the mean CSI for rain at or above 10 mm/h, from +70 to +180 min. Each model uses its own threshold for each
+lead time, picked on the validation set.
+
+| Model | CSI ≥ 10 mm/h, +70 to +180 min |
+|---|---|
+| NBCast | 0.067 |
+| NowcastNet, fine-tuned | 0.043 |
+| NowcastNet, pretrained (2 km) | 0.035 |
+| NowcastNet, pretrained | 0.025 |
+| pysteps LK | 0.019 |
+| pysteps S-PROG | 0.018 |
+| Persistence | 0.017 |
+
+The absolute numbers are low because placing heavy rain exactly 1 to 3 hours ahead is hard.
+
+At a fixed 10 mm/h threshold, NBCast and the fine-tuned NowcastNet score about the same. The gap comes from
+tuning the threshold for each lead time.
+
+STEPS, STLDM and Earthformer were only scored on the validation set (`docs/results/thesis_final.md`). The full
+test tables, with confidence intervals, are in `docs/results/thesis_test.md`.
+
+One forecast takes about 1.4 s and 4 GB of VRAM on an RTX 3060.
 
 ## Layout
 
 ```
-nhabe/
-  data/         radar frames -> mm/h, masks, clutter map, split manifest, importance sampling, CD2 velocity
-  eval/         the one scorer: contingency, FSS, pooled CSI, RAPSD, ensemble scores, bootstrap, reports,
-                life-cycle stages, speed, showcase figures
-  forecasters/  the Forecaster contract and baselines (persistence, pysteps, NowcastNet zero-shot)
-  models/       SimVP-v2, model B/A/C parts, NowcastNet fine-tuning, STLDM wrapper, evolution operator
-  train/        the shared training loop and the model registry
-configs/        eval/ train/ report/ TOML files, one per run
-scripts/        sync to the GPU host, background runs, the GPU queue, status, result fetching, floor guard
-tools/          radar_prep (IRIS archives -> 1 km PNG frames), radar viewer, early experiments
-meta/           committed data artefacts: split manifests, clutter map, sampler metadata, monthly report, showcase
-third_party/    vendored STLDM (MIT, pinned commit, see third_party/stldm/VENDORED.md)
-docs/           specs, ADRs, handoff notes, thesis notes, results (docs/results)
-tests/          pytest; `-m gpu` marks tests that need the GPU host (weights, real data, CUDA)
+nhabe/data           radar frames to rain rate, masks, clutter map, train/val/test split
+nhabe/eval           scoring: CSI, FSS, bootstrap confidence intervals, reports
+nhabe/forecasters    baselines (persistence, pysteps, NowcastNet)
+nhabe/models         SimVP-v2, NBCast parts, NowcastNet fine-tuning
+nhabe/train          training loop
+configs/             one TOML file per training, evaluation or report run
+tools/               radar_prep.py (raw IRIS archives to PNG frames), radar viewer
+docs/results/        generated result reports
+tests/               pytest
 ```
 
-## Setup
+## Running it
 
-Experiments run on one GPU host (RTX 3060 12 GB, shared desktop). Python 3.10 with the environment pinned in
-`pyproject.toml` (torch 2.8, pysteps 1.18.0, numpy 2.2.6, OpenCV 4.12, scipy 1.15.3). On the GPU host the
-existing virtual environment of the NowcastNet library is used, so `import nowcastnet` works; the radar data are
-read-only there. The laptop holds the canonical repository and has no numerical stack: tests run on the host.
+Requirements:
+
+- Python 3.10;
+- PyTorch 2.8 and pysteps 1.18 (the full list is in `pyproject.toml`);
+- a GPU: everything was trained on a single RTX 3060 12 GB.
 
 ```bash
-bash scripts/sync_gpu.sh --dry-run     # see what would change on the GPU host
-bash scripts/sync_gpu.sh               # mirror code (and meta/) to the host; writes DEPLOYED (git describe + code sha)
-ssh <gpu-host> 'cd ~/nhabe-nowcast && $PY -m pytest -q -m "not gpu"'
+python -m nhabe train configs/train/b1_ctx_facl.toml
+python -m nhabe eval configs/eval/b1_ctx_facl_ens_val.toml
+python -m nhabe report configs/report/thesis_test.toml
+pytest -m "not gpu"
 ```
 
-`$PY` is the Python of that environment. Never write into the data directory or the NowcastNet weights.
+The radar data (Nhà Bè, 07/2020 to 06/2023) is not included in this repo.
 
-## Workflow
+## Credits
 
-1. **Sync** the committed code: `scripts/sync_gpu.sh`.
-2. **Run** on the GPU host:
-   - one background job: `bash scripts/run_bg.sh <run-name> -- $PY -m nhabe train configs/train/<run>.toml`
-     (refuses when the GPU is busy or the weights changed);
-   - or the unattended queue: `bash scripts/gpu_queue.sh start`, jobs in `runs/queue/jobs.txt`.
-3. **Commands** (`python -m nhabe ...`):
-
-   | command | what it does |
-   |---|---|
-   | `train <config>` | trains with the shared loop; checkpoint chosen on all validation cases |
-   | `eval <config>` | scores one model on one split; writes `runs/eval/<model>/<split>/metrics.json` |
-   | `report <config>` | milestone report (tables, paired bootstrap CIs) from run directories |
-   | `check-results <config>` | regenerates a report and diffs it against `docs/results` |
-   | `freeze <config>` | pins checkpoints and writes the test configs (one test scoring per model) |
-   | `export-thesis <report>` | thesis CSV + PNG from a report JSON |
-
-   Data artefacts: `python -m nhabe.data split|clutter-stats|clutter|sampler|monthly|velocity-subset`;
-   speed: `python -m nhabe.eval.speed`; showcase: `python -m nhabe.eval.showcase select|export|figures`.
-4. **Fetch** a report to the laptop: `bash scripts/fetch_results.sh <name>` → `docs/results/`.
-5. **Watch**: `bash scripts/status.sh --remote` (queue, training runs, evaluations, RAM/GPU).
-
-## Rules that protect the results
-
-- **Validation only for every choice.** Hyperparameters, checkpoints and tuning grids are chosen on `val`;
-  the data layer refuses the test split for training and selection (C7).
-- **Test is scored once** per frozen model (`frozen = true`, logged in `runs/test_access.log`), after the
-  freeze (D-31).
-- **One scorer.** Every number in the thesis comes from `python -m nhabe eval` and reports regenerated from
-  `docs/results` (`check-results`, C4); no number is computed by hand or in a notebook.
-- **Provenance.** Each run records the code stamp, config, seed, split manifest, clutter map and checkpoint
-  hashes; reports refuse to pair runs whose provenance differs (C13).
-- **Fair budget.** Same cases, masks, crop sampling and 12 GPU-hour cap per main run (D-10, D-27).
-- `bash scripts/floor_guard.sh` must be clean before a commit (no silent suppressions, skipped tests or
-  removed assertions).
-
-## Data in one paragraph
-
-Nhà Bè radar (C-band, IRIS) archives from 07/2020 to 06/2023 are converted by `tools/radar_prep.py` into 10-min
-512² PNG frames; the stream used everywhere is `NHB_CD1_hyb` (0.5° PPI, blocked sector filled from the column
-maximum, D-13). Cases are every covered 29-frame window starting at :00/:30 (D-28): train 30,380, val 3,373,
-test 4,230, split by UTC day with buffer days (D-14). Details: `docs/thesis-notes/methods-data.md`.
-
-## Licence and credits
-
-Thesis code by the author. NowcastNet is used through the `nowcastnet` package (rewritten implementation);
-STLDM is vendored under its MIT licence; SimVP-v2 follows OpenSTL (cited in the code).
+- NowcastNet is used through the rewritten `nowcastnet` package.
+- STLDM and Earthformer are vendored under `third_party/`, with their licences.
+- The SimVP-v2 code follows OpenSTL.

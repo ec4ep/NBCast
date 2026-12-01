@@ -1,7 +1,7 @@
 [project]
 name = "nhabe"
 version = "0.0.0"
-description = "Short-term rainfall forecasting from the Nha Be radar (master's thesis)"
+description = "NBCast: short-term rainfall nowcasting from the Nha Be radar (HCMUT graduation thesis)"
 requires-python = ">=3.10,<3.11"
 # pinned to the GPU host .venv (~/nowcastnet-rewritten/.venv), which runs every experiment
 dependencies = [
